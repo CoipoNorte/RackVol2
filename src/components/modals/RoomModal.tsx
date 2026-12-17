@@ -1,0 +1,561 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Box,
+  Database,
+  Droplets,
+  Mountain,
+  RotateCcw,
+  ShieldCheck,
+  Thermometer,
+  Wind,
+} from 'lucide-react';
+import {
+  AGENT_CATEGORY_META,
+  EnvironmentConfig,
+  GAS_AGENTS,
+  GasAgent,
+  ROOM_LIMITS,
+  RoomConfig,
+} from '../../types/rackvol';
+import { fmtNum, roundTo } from '../../utils/calculations';
+import { cn } from '../../utils/cn';
+import { CopyButton } from '../CopyButton';
+import { Modal } from '../Modal';
+
+interface RoomModalProps {
+  open: boolean;
+  initialTab?: 'all' | 'room' | 'env';
+  room: RoomConfig;
+  environment: EnvironmentConfig;
+  gasAgent: GasAgent;
+  racksVolume: number;
+  tallestHeight: number;
+  onClose: () => void;
+  onSave: (room: RoomConfig, environment: EnvironmentConfig, gasAgent: GasAgent) => void;
+  onResetDefault: () => void;
+  onCopied: (label: string, value: string) => void;
+}
+
+export const RoomModal: React.FC<RoomModalProps> = ({
+  open,
+  initialTab = 'room',
+  room,
+  environment,
+  gasAgent,
+  racksVolume,
+  tallestHeight,
+  onClose,
+  onSave,
+  onResetDefault,
+  onCopied,
+}) => {
+  const [name, setName] = useState(room.name);
+  const [width, setWidth] = useState(String(room.width));
+  const [length, setLength] = useState(String(room.length));
+  const [height, setHeight] = useState(String(room.height));
+  const [protectedHeight, setProtectedHeight] = useState(String(room.protectedHeight));
+
+  const [elevation, setElevation] = useState(String(environment.elevationMsnm));
+  const [tempCurrent, setTempCurrent] = useState(String(environment.tempCurrent));
+  const [tempMedian, setTempMedian] = useState(String(environment.tempMedian));
+  const [humCurrent, setHumCurrent] = useState(String(environment.humidityCurrent));
+  const [humMedian, setHumMedian] = useState(String(environment.humidityMedian));
+  const [agent, setAgent] = useState<GasAgent>(gasAgent);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [mobileTab, setMobileTab] = useState<'room' | 'env'>('room');
+
+  useEffect(() => {
+    if (!open) return;
+    setName(room.name);
+    setWidth(fmtNum(room.width));
+    setLength(fmtNum(room.length));
+    setHeight(fmtNum(room.height));
+    setProtectedHeight(fmtNum(room.protectedHeight));
+    setElevation(String(Math.round(environment.elevationMsnm)));
+    setTempCurrent(String(environment.tempCurrent));
+    setTempMedian(String(environment.tempMedian));
+    setHumCurrent(String(environment.humidityCurrent));
+    setHumMedian(String(environment.humidityMedian));
+    setAgent(gasAgent);
+    setConfirmReset(false);
+    setMobileTab(initialTab === 'env' ? 'env' : 'room');
+  }, [open, room, environment, gasAgent, initialTab]);
+
+  const parse = (s: string, fallback: number) => {
+    const n = Number(s.replace(',', '.'));
+    return Number.isFinite(n) ? n : fallback;
+  };
+
+  const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
+
+  const pW = clamp(parse(width, room.width), ROOM_LIMITS.minWidth, ROOM_LIMITS.maxWidth);
+  const pL = clamp(parse(length, room.length), ROOM_LIMITS.minLength, ROOM_LIMITS.maxLength);
+  const pH = clamp(parse(height, room.height), ROOM_LIMITS.minHeight, ROOM_LIMITS.maxHeight);
+  const pHp = clamp(parse(protectedHeight, room.protectedHeight), ROOM_LIMITS.minProtected, pH);
+
+  const previewArea = pW * pL;
+  const previewGross = previewArea * pH;
+  const previewNet = Math.max(0, previewGross - racksVolume);
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const nextRoom: RoomConfig = {
+      name: name.trim() || 'Sala CPD-01',
+      width: roundTo(pW, 2),
+      length: roundTo(pL, 2),
+      height: roundTo(pH, 2),
+      protectedHeight: roundTo(pHp, 2),
+    };
+    const nextEnv: EnvironmentConfig = {
+      elevationMsnm: roundTo(clamp(parse(elevation, environment.elevationMsnm), -500, 9000), 0),
+      tempCurrent: roundTo(clamp(parse(tempCurrent, environment.tempCurrent), -50, 70), 1),
+      tempMedian: roundTo(clamp(parse(tempMedian, environment.tempMedian), -50, 70), 1),
+      humidityCurrent: roundTo(clamp(parse(humCurrent, environment.humidityCurrent), 0, 100), 1),
+      humidityMedian: roundTo(clamp(parse(humMedian, environment.humidityMedian), 0, 100), 1),
+    };
+    onSave(nextRoom, nextEnv, agent);
+    onClose();
+  };
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Recinto (Terrario) y Ambiente"
+      subtitle="Dimensiones de la sala, altura protegida y parámetros persistentes en IndexedDB"
+      icon={<Box className="w-4.5 h-4.5 text-indigo-600" />}
+      accentClass="bg-gradient-to-r from-indigo-600 via-emerald-500 to-violet-600"
+      maxWidthClass="max-w-3xl"
+      footer={
+        <>
+          <div className="flex items-center gap-2">
+            {!confirmReset ? (
+              <button
+                type="button"
+                onClick={() => setConfirmReset(true)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-rose-700 hover:bg-rose-50 transition-colors"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Restablecer ejemplo</span>
+              </button>
+            ) : (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onResetDefault();
+                    onClose();
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-rose-600 text-white hover:bg-rose-700"
+                >
+                  Confirmar reinicio
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmReset(false)}
+                  className="px-2 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-200/70"
+                >
+                  Cancelar
+                </button>
+              </div>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-3.5 py-2 rounded-lg text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              form="rv-room-form"
+              className="px-4 py-2 rounded-lg text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 shadow-xs transition-colors"
+            >
+              Guardar cambios
+            </button>
+          </div>
+        </>
+      }
+    >
+      <form id="rv-room-form" onSubmit={handleSubmit} className="space-y-2.5">
+        {/* Selector de pestaña solo en móvil para navegación rápida */}
+        <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 md:hidden">
+          <button
+            type="button"
+            onClick={() => setMobileTab('room')}
+            className={cn(
+              'py-1.5 rounded-lg text-xs font-semibold transition-colors',
+              mobileTab === 'room' ? 'bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 shadow-xs' : 'text-slate-600 dark:text-slate-400'
+            )}
+          >
+            Dimensiones y Gas
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileTab('env')}
+            className={cn(
+              'py-1.5 rounded-lg text-xs font-semibold transition-colors',
+              mobileTab === 'env' ? 'bg-white dark:bg-slate-900 text-violet-700 dark:text-violet-300 shadow-xs' : 'text-slate-600 dark:text-slate-400'
+            )}
+          >
+            Ambiente (Fan Test)
+          </button>
+        </div>
+
+        {/* Nombre del recinto */}
+        <div>
+          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1" htmlFor="rv-room-name">
+            Nombre del recinto / proyecto
+          </label>
+          <input
+            id="rv-room-name"
+            type="text"
+            maxLength={60}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Ej. Sala CPD-01"
+            className="w-full h-9 px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm font-medium text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/40 focus:border-indigo-500"
+          />
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+          {/* Columna izquierda: Medidas del Terrario */}
+          <div className={cn('space-y-2', mobileTab !== 'room' && 'hidden md:block')}>
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-indigo-700 flex items-center gap-1.5">
+                <Box className="w-3.5 h-3.5" />
+                Medidas del Terrario
+              </h3>
+              <span className="text-[10.5px] text-slate-400">Metros (m)</span>
+            </div>
+
+            {[
+              {
+                id: 'rv-w',
+                label: 'Ancho (Eje X)',
+                badge: 'X',
+                badgeCls: 'bg-red-600',
+                val: width,
+                set: setWidth,
+                num: pW,
+                min: ROOM_LIMITS.minWidth,
+                max: ROOM_LIMITS.maxWidth,
+              },
+              {
+                id: 'rv-l',
+                label: 'Largo (Eje Z)',
+                badge: 'Z',
+                badgeCls: 'bg-blue-600',
+                val: length,
+                set: setLength,
+                num: pL,
+                min: ROOM_LIMITS.minLength,
+                max: ROOM_LIMITS.maxLength,
+              },
+              {
+                id: 'rv-h',
+                label: 'Alto (Eje Y)',
+                badge: 'Y',
+                badgeCls: 'bg-green-600',
+                val: height,
+                set: setHeight,
+                num: pH,
+                min: ROOM_LIMITS.minHeight,
+                max: ROOM_LIMITS.maxHeight,
+              },
+            ].map((f) => (
+              <div key={f.id} className="px-2.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700 space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor={f.id} className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    <span
+                      className={cn(
+                        'inline-flex items-center justify-center w-4 h-4 rounded-full text-[9.5px] font-mono font-bold text-white',
+                        f.badgeCls
+                      )}
+                    >
+                      {f.badge}
+                    </span>
+                    {f.label}
+                  </label>
+                  <div className="flex items-center gap-1">
+                    <input
+                      id={f.id}
+                      type="number"
+                      step="0.05"
+                      min={f.min}
+                      max={f.max}
+                      value={f.val}
+                      onChange={(e) => f.set(e.target.value)}
+                      className="w-20 h-7 px-2 rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 dark:text-white font-mono text-xs font-semibold text-right tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
+                    />
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400 w-3">m</span>
+                    <CopyButton value={fmtNum(f.num)} label={f.label} onCopied={onCopied} className="w-6 h-6" />
+                  </div>
+                </div>
+                <input
+                  type="range"
+                  className="rv-range"
+                  min={f.min}
+                  max={Math.min(f.max, f.id === 'rv-h' ? 8 : 20)}
+                  step="0.05"
+                  value={Math.min(f.num, f.id === 'rv-h' ? 8 : 20)}
+                  onChange={(e) => f.set(e.target.value)}
+                  aria-label={`Deslizador ${f.label}`}
+                />
+              </div>
+            ))}
+
+            {/* Altura protegida */}
+            <div className="px-2.5 py-2 rounded-xl bg-emerald-50/75 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="rv-hp"
+                  className="flex items-center gap-1.5 text-xs font-semibold text-emerald-900 dark:text-emerald-200"
+                >
+                  <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  Altura protegida
+                </label>
+                <div className="flex items-center gap-1">
+                  <input
+                    id="rv-hp"
+                    type="number"
+                    step="0.05"
+                    min={ROOM_LIMITS.minProtected}
+                    max={pH}
+                    value={protectedHeight}
+                    onChange={(e) => setProtectedHeight(e.target.value)}
+                    className="w-20 h-7 px-2 rounded-md border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-slate-900 font-mono text-xs font-semibold text-right tabular-nums text-emerald-950 dark:text-emerald-200 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+                  />
+                  <span className="text-[11px] text-emerald-700 dark:text-emerald-400 w-3">m</span>
+                  <CopyButton
+                    value={fmtNum(pHp)}
+                    label="Altura protegida (m)"
+                    onCopied={onCopied}
+                    className="w-6 h-6"
+                  />
+                </div>
+              </div>
+              <input
+                type="range"
+                className="rv-range"
+                min={ROOM_LIMITS.minProtected}
+                max={pH}
+                step="0.05"
+                value={pHp}
+                onChange={(e) => setProtectedHeight(e.target.value)}
+                aria-label="Deslizador altura protegida"
+              />
+              {tallestHeight > pHp + 1e-4 ? (
+                <p className="text-[11px] font-medium text-red-700">
+                  Atención: el rack más alto ({fmtNum(tallestHeight)} m) supera la altura protegida.
+                </p>
+              ) : (
+                <p className="text-[10.5px] text-emerald-800/80">
+                  Cota objetivo de retención de gas inerte (máx. {fmtNum(pH)} m).
+                </p>
+              )}
+            </div>
+          </div>
+
+          {/* Columna derecha: Parámetros ambientales + Agente */}
+          <div className={cn('space-y-2', mobileTab !== 'env' && 'hidden md:block')}>
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-violet-700 flex items-center gap-1.5">
+                <Database className="w-3.5 h-3.5" />
+                Parámetros Fan Test (IndexedDB)
+              </h3>
+            </div>
+
+            {/* Altura geológica */}
+            <div className="p-2.5 rounded-xl bg-violet-50/65 dark:bg-violet-950/40 border border-violet-200/90 dark:border-violet-800/80">
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="rv-elev" className="flex items-center gap-1.5 text-xs font-semibold text-violet-950 dark:text-violet-200">
+                  <Mountain className="w-4 h-4 text-violet-600 dark:text-violet-400" />
+                  Altura geológica (elevación)
+                </label>
+                <CopyButton
+                  value={String(Math.round(parse(elevation, 0)))}
+                  label="Altura geológica (msnm)"
+                  onCopied={onCopied}
+                  className="w-6 h-6"
+                />
+              </div>
+              <div className="mt-1.5 flex items-center gap-2">
+                <input
+                  id="rv-elev"
+                  type="number"
+                  step="1"
+                  min={-500}
+                  max={9000}
+                  value={elevation}
+                  onChange={(e) => setElevation(e.target.value)}
+                  className="flex-1 h-8 px-2.5 rounded-lg border border-violet-300 dark:border-violet-700 bg-white dark:bg-slate-900 dark:text-white font-mono text-xs font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-violet-500/40"
+                />
+                <span className="text-xs font-medium text-violet-800 dark:text-violet-300">msnm</span>
+              </div>
+            </div>
+
+            {/* Temperaturas */}
+            <div className="p-2.5 rounded-xl bg-orange-50/60 dark:bg-orange-950/35 border border-orange-200/85 dark:border-orange-800/75 space-y-2">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-orange-900 dark:text-orange-200">
+                <Thermometer className="w-4 h-4 text-orange-600 dark:text-orange-400" />
+                Temperatura ambiental (°C)
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label htmlFor="rv-tcur" className="block text-[10.5px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+                    Actual
+                  </label>
+                  <div className="flex items-center gap-1">
+                    <input
+                      id="rv-tcur"
+                      type="number"
+                      step="0.1"
+                      min={-50}
+                      max={70}
+                      value={tempCurrent}
+                      onChange={(e) => setTempCurrent(e.target.value)}
+                      className="w-full h-8 px-2 rounded-lg border border-orange-200 dark:border-orange-800 bg-white dark:bg-slate-900 dark:text-white font-mono text-xs font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-orange-500/35"
+                    />
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">°C</span>
+                  </div>
+                </div>
+                <div>
+                  <label htmlFor="rv-tmed" className="block text-[10.5px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+                    Mediana anual
+                  </label>
+                  <div className="flex items-center gap-1">
+                    <input
+                      id="rv-tmed"
+                      type="number"
+                      step="0.1"
+                      min={-50}
+                      max={70}
+                      value={tempMedian}
+                      onChange={(e) => setTempMedian(e.target.value)}
+                      className="w-full h-8 px-2 rounded-lg border border-orange-200 dark:border-orange-800 bg-white dark:bg-slate-900 dark:text-white font-mono text-xs font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-orange-500/35"
+                    />
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">°C</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Humedades */}
+            <div className="p-2.5 rounded-xl bg-sky-50/65 dark:bg-sky-950/35 border border-sky-200/85 dark:border-sky-800/75 space-y-2">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-sky-900 dark:text-sky-200">
+                <Droplets className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                Humedad ambiental relativa (%)
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label htmlFor="rv-hcur" className="block text-[10.5px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+                    Actual
+                  </label>
+                  <div className="flex items-center gap-1">
+                    <input
+                      id="rv-hcur"
+                      type="number"
+                      step="0.5"
+                      min={0}
+                      max={100}
+                      value={humCurrent}
+                      onChange={(e) => setHumCurrent(e.target.value)}
+                      className="w-full h-8 px-2 rounded-lg border border-sky-200 dark:border-sky-800 bg-white dark:bg-slate-900 dark:text-white font-mono text-xs font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-sky-500/35"
+                    />
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">%</span>
+                  </div>
+                </div>
+                <div>
+                  <label htmlFor="rv-hmed" className="block text-[10.5px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+                    Mediana anual
+                  </label>
+                  <div className="flex items-center gap-1">
+                    <input
+                      id="rv-hmed"
+                      type="number"
+                      step="0.5"
+                      min={0}
+                      max={100}
+                      value={humMedian}
+                      onChange={(e) => setHumMedian(e.target.value)}
+                      className="w-full h-8 px-2 rounded-lg border border-sky-200 dark:border-sky-800 bg-white dark:bg-slate-900 dark:text-white font-mono text-xs font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-sky-500/35"
+                    />
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">%</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Agentes limpios: inertes y halocarbonos */}
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                <Wind className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                Agente limpio (inertes y halocarbonos)
+              </div>
+              <div className="space-y-1.5 max-h-40 overflow-y-auto rv-scroll pr-0.5">
+                {(['inert', 'halocarbon'] as const).map((cat) => (
+                  <div key={cat} className="space-y-1">
+                    <div className="text-[9.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      {AGENT_CATEGORY_META[cat].label}
+                    </div>
+                    <div className="grid grid-cols-2 gap-1">
+                      {GAS_AGENTS.filter((g) => g.category === cat).map((g) => (
+                        <button
+                          key={g.id}
+                          type="button"
+                          onClick={() => setAgent(g.id)}
+                          className={cn(
+                            'flex flex-col items-start px-2 py-1.5 rounded-lg border text-left transition-colors',
+                            agent === g.id
+                              ? 'bg-sky-50 dark:bg-sky-950/60 border-sky-500 ring-1 ring-sky-500/30 text-sky-950 dark:text-sky-100'
+                              : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'
+                          )}
+                        >
+                          <div className="flex items-center justify-between gap-1 w-full">
+                            <span className="inline-flex items-center gap-1 font-mono text-[11px] font-bold truncate">
+                              <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: g.accentColor }} />
+                              {g.id}
+                            </span>
+                            <span className="text-[9.5px] text-slate-500 dark:text-slate-400 shrink-0">{g.note}</span>
+                          </div>
+                          <span className="text-[9px] text-slate-500 dark:text-slate-400 leading-tight truncate w-full">
+                            {fmtNum(g.typicalConcPct, 1)}% · ρ {fmtNum(g.relativeDensity, 2)}×
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Vista previa de cálculos en vivo */}
+        <div className="grid grid-cols-3 gap-2 p-2.5 rounded-xl bg-slate-900 text-white">
+          <div>
+            <div className="text-[10px] text-slate-400 font-medium">Área</div>
+            <div className="font-mono text-sm font-bold tabular-nums text-cyan-300">
+              {fmtNum(previewArea)} <span className="text-[10px] font-sans text-slate-400">m²</span>
+            </div>
+          </div>
+          <div>
+            <div className="text-[10px] text-slate-400 font-medium">Volumen bruto</div>
+            <div className="font-mono text-sm font-bold tabular-nums text-slate-100">
+              {fmtNum(previewGross)} <span className="text-[10px] font-sans text-slate-400">m³</span>
+            </div>
+          </div>
+          <div>
+            <div className="text-[10px] text-slate-400 font-medium">Volumen neto</div>
+            <div className="font-mono text-sm font-bold tabular-nums text-emerald-300">
+              {fmtNum(previewNet)} <span className="text-[10px] font-sans text-slate-400">m³</span>
+            </div>
+          </div>
+        </div>
+      </form>
+    </Modal>
+  );
+};

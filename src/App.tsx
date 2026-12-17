@@ -1,0 +1,747 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AlertCircle, CheckCircle2, Info } from 'lucide-react';
+import { DoorModal } from './components/modals/DoorModal';
+import { LayoutModal } from './components/modals/LayoutModal';
+import { RackEditModal } from './components/modals/RackEditModal';
+import { RackListModal } from './components/modals/RackListModal';
+import { RoomModal } from './components/modals/RoomModal';
+import { SettingsModal } from './components/modals/SettingsModal';
+import { SimulatorModal, SimulatorTab } from './components/modals/SimulatorModal';
+import { SummaryModal } from './components/modals/SummaryModal';
+import { TelemetryDock } from './components/TelemetryDock';
+import { ActiveToolId, SaveStatus, TopBar } from './components/TopBar';
+import { Viewport3D, Viewport3DHandle } from './components/Viewport3D';
+import { loadWorkspace, saveWorkspace, StorageBackend } from './db/rackvolDb';
+import {
+  AirflowMode,
+  AppPreferences,
+  createDefaultWorkspace,
+  DEFAULT_RACK_TEMPLATE,
+  DoorConfig,
+  EnvironmentConfig,
+  FanTestConfig,
+  GasAgent,
+  GasSimStatus,
+  getGasAgentSpec,
+  LayoutMode,
+  LayoutOptions,
+  RackDimensions,
+  RackItem,
+  RoomConfig,
+  WorkspaceState,
+} from './types/rackvol';
+import { TrainingScenario } from './data/trainingData';
+import { computeRoomMetrics, fmtNum, roundTo } from './utils/calculations';
+import { cn } from './utils/cn';
+import { simulateFanTestReadings } from './utils/fanTestAnalysis';
+import { computeFanTestResults } from './utils/physics';
+import {
+  arrangeRacks,
+  clampDoorToRoom,
+  findFreeRackSpot,
+  findNearestValidPlacement,
+  fitRacksToRoom,
+  normalizeAngle,
+} from './utils/rackLayout';
+
+type ActiveModal =
+  | null
+  | { type: 'room'; tab: 'room' | 'env' }
+  | { type: 'door' }
+  | { type: 'racks' }
+  | { type: 'layout' }
+  | { type: 'simulator'; tab: SimulatorTab }
+  | { type: 'summary' }
+  | { type: 'settings' }
+  | { type: 'editRack'; rackId: string };
+
+interface ToastState {
+  id: number;
+  message: string;
+  tone: 'success' | 'info' | 'warning';
+}
+
+const IDLE_GAS: GasSimStatus = {
+  phase: 'idle',
+  progress: 0,
+  phaseProgress: 0,
+  elapsed: 0,
+  duration: 11.2,
+};
+
+export function App() {
+  const [workspace, setWorkspace] = useState<WorkspaceState>(() => createDefaultWorkspace());
+  const [hydrated, setHydrated] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>('loading');
+  const [storageBackend, setStorageBackend] = useState<StorageBackend>('indexeddb');
+
+  const [selectedRackId, setSelectedRackId] = useState<string | null>(null);
+  const [activeModal, setActiveModal] = useState<ActiveModal>(null);
+  const [gasStatus, setGasStatus] = useState<GasSimStatus>(IDLE_GAS);
+  const [airflowMode, setAirflowMode] = useState<AirflowMode>('idle');
+  const [toast, setToast] = useState<ToastState | null>(null);
+
+  const viewportRef = useRef<Viewport3DHandle | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const saveTimerRef = useRef<number | null>(null);
+  const latestWorkspaceRef = useRef(workspace);
+  latestWorkspaceRef.current = workspace;
+
+  const showToast = useCallback((message: string, tone: ToastState['tone'] = 'info') => {
+    setToast({ id: Date.now() + Math.random(), message, tone });
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 2400);
+  }, []);
+
+  // Sincronizar clase .dark en <html> para Tailwind v4, CSS2D y meta theme-color
+  useEffect(() => {
+    const isDark = workspace.preferences.theme === 'dark';
+    document.documentElement.classList.toggle('dark', isDark);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', isDark ? '#0f172a' : '#f1f5f9');
+  }, [workspace.preferences.theme]);
+
+  // Cargar datos persistentes desde IndexedDB al iniciar
+  useEffect(() => {
+    let cancelled = false;
+    loadWorkspace().then(({ state, backend }) => {
+      if (cancelled) return;
+      setWorkspace(state);
+      setStorageBackend(backend);
+      setSaveStatus('saved');
+      setHydrated(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Guardado automático con debounce en IndexedDB
+  useEffect(() => {
+    if (!hydrated) return;
+    setSaveStatus('saving');
+    if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = window.setTimeout(() => {
+      saveWorkspace(workspace).then((backend) => {
+        setStorageBackend(backend);
+        setSaveStatus('saved');
+      });
+    }, 180);
+
+    return () => {
+      if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
+    };
+  }, [workspace, hydrated]);
+
+  // Vaciar guardado pendiente al cerrar pestaña
+  useEffect(() => {
+    const flush = () => {
+      if (hydrated) {
+        void saveWorkspace(latestWorkspaceRef.current);
+      }
+    };
+    window.addEventListener('beforeunload', flush);
+    return () => window.removeEventListener('beforeunload', flush);
+  }, [hydrated]);
+
+  const metrics = useMemo(
+    () => computeRoomMetrics(workspace.room, workspace.racks),
+    [workspace.room, workspace.racks]
+  );
+
+  const fanTestResults = useMemo(
+    () =>
+      computeFanTestResults(
+        workspace.room,
+        metrics,
+        workspace.environment,
+        workspace.fanTest,
+        workspace.gasAgent
+      ),
+    [workspace.room, metrics, workspace.environment, workspace.fanTest, workspace.gasAgent]
+  );
+
+  const selectedRack = useMemo(
+    () => workspace.racks.find((r) => r.id === selectedRackId) ?? null,
+    [workspace.racks, selectedRackId]
+  );
+
+  const editingRack = useMemo(() => {
+    if (activeModal?.type !== 'editRack') return null;
+    return workspace.racks.find((r) => r.id === activeModal.rackId) ?? null;
+  }, [activeModal, workspace.racks]);
+
+  const effectiveNextTemplate = useMemo<RackDimensions>(() => {
+    if (workspace.racks.length === 0) return { ...DEFAULT_RACK_TEMPLATE };
+    return { ...workspace.lastRackTemplate };
+  }, [workspace.racks.length, workspace.lastRackTemplate]);
+
+  const handleCopied = useCallback(
+    (label: string, value: string) => {
+      if (value === 'portapapeles') {
+        showToast(`${label} copiado al portapapeles`, 'success');
+      } else {
+        showToast(`Copiado: ${value} · ${label}`, 'success');
+      }
+    },
+    [showToast]
+  );
+
+  const handleSaveRoom = useCallback(
+    (nextRoom: RoomConfig, nextEnv: EnvironmentConfig, nextAgent: GasAgent) => {
+      setWorkspace((prev) => {
+        const nextDoor = clampDoorToRoom(prev.door, nextRoom);
+        const fitted = fitRacksToRoom(prev.racks, nextRoom, nextDoor);
+        if (fitted.overflowCount > 0) {
+          showToast(
+            `Recinto guardado. ${fitted.overflowCount} rack(s) requieren revisar espacio o medidas.`,
+            'warning'
+          );
+        } else if (fitted.adjustedCount > 0) {
+          showToast(
+            `Recinto guardado y ${fitted.adjustedCount} rack(s) reacomodados sin colisiones.`,
+            'info'
+          );
+        } else {
+          showToast('Datos del recinto y ambiente guardados en IndexedDB.', 'success');
+        }
+        const agentChanged = nextAgent !== prev.gasAgent;
+        const spec = agentChanged ? getGasAgentSpec(nextAgent) : null;
+        return {
+          ...prev,
+          room: nextRoom,
+          environment: nextEnv,
+          door: nextDoor,
+          racks: fitted.racks,
+          gasAgent: nextAgent,
+          fanTest: spec
+            ? {
+                ...prev.fanTest,
+                designConcPct: spec.typicalConcPct,
+                initialConcPct: roundTo(spec.typicalConcPct, 1),
+                minimumHoldConcPct: roundTo(spec.typicalConcPct * 0.85, 2),
+                dischargeTimeSec: spec.defaultDischargeSec,
+              }
+            : prev.fanTest,
+        };
+      });
+    },
+    [showToast]
+  );
+
+  const handleResetDefault = useCallback(() => {
+    const fresh = createDefaultWorkspace();
+    // Mantener la preferencia de tema actual al restablecer la sala
+    fresh.preferences.theme = latestWorkspaceRef.current.preferences.theme;
+    setWorkspace(fresh);
+    setSelectedRackId(null);
+    setAirflowMode('idle');
+    viewportRef.current?.stopGas();
+    setGasStatus(IDLE_GAS);
+    window.setTimeout(() => viewportRef.current?.setCamera('iso'), 60);
+    showToast('Se restableció la sala de ejemplo.', 'info');
+  }, [showToast]);
+
+  const handleDoorChange = useCallback((nextDoor: DoorConfig) => {
+    setWorkspace((prev) => ({
+      ...prev,
+      door: clampDoorToRoom(nextDoor, prev.room),
+    }));
+  }, []);
+
+  const handleChangePreferences = useCallback((next: AppPreferences) => {
+    setWorkspace((prev) => ({ ...prev, preferences: next }));
+  }, []);
+
+  const handleToggleTheme = useCallback(() => {
+    setWorkspace((prev) => {
+      const nextTheme = prev.preferences.theme === 'dark' ? 'light' : 'dark';
+      return {
+        ...prev,
+        preferences: { ...prev.preferences, theme: nextTheme },
+      };
+    });
+  }, []);
+
+  const handleChangeFanTest = useCallback((next: FanTestConfig) => {
+    setWorkspace((prev) => ({ ...prev, fanTest: next }));
+  }, []);
+
+  const handleChangeAgent = useCallback((agent: GasAgent) => {
+    setWorkspace((prev) => ({ ...prev, gasAgent: agent }));
+  }, []);
+
+  const handleLoadScenario = useCallback(
+    (scenario: TrainingScenario) => {
+      setWorkspace((prev) => {
+        const nextRoom = scenario.apply.roomPatch
+          ? { ...prev.room, ...scenario.apply.roomPatch }
+          : prev.room;
+        const nextEnv = scenario.apply.envPatch
+          ? { ...prev.environment, ...scenario.apply.envPatch }
+          : prev.environment;
+        const baseFt: FanTestConfig = {
+          ...prev.fanTest,
+          ...scenario.apply.fanTestPatch,
+        };
+        const readings = scenario.apply.customReadings
+          ? scenario.apply.customReadings
+          : scenario.apply.generateReadings
+            ? simulateFanTestReadings(baseFt)
+            : [];
+        return {
+          ...prev,
+          room: nextRoom,
+          environment: nextEnv,
+          gasAgent: scenario.apply.gasAgent,
+          fanTest: { ...baseFt, readings },
+        };
+      });
+      showToast(`Caso cargado: ${scenario.title}`, 'success');
+    },
+    [showToast]
+  );
+
+  const handleAddRack = useCallback(
+    (customDims?: RackDimensions) => {
+      const prev = latestWorkspaceRef.current;
+      const base =
+        customDims ??
+        (prev.racks.length === 0 ? { ...DEFAULT_RACK_TEMPLATE } : { ...prev.lastRackTemplate });
+      const dims: RackDimensions = {
+        width: base.width,
+        depth: base.depth,
+        height: Math.min(base.height, prev.room.height),
+      };
+
+      const spot = findFreeRackSpot(dims, prev.racks, prev.room, prev.door, 0);
+      if (!spot) {
+        showToast('No hay espacio libre en el recinto para agregar otro rack con esas medidas.', 'warning');
+        return;
+      }
+
+      const num = prev.nextRackNumber;
+      const id = `rack-${Date.now()}-${num}`;
+      const label = `R-${String(num).padStart(2, '0')}`;
+      const newRack: RackItem = {
+        id,
+        label,
+        ...dims,
+        x: spot.x,
+        z: spot.z,
+        rotation: spot.rotation,
+      };
+
+      setWorkspace({
+        ...prev,
+        racks: [...prev.racks, newRack],
+        lastRackTemplate: { ...dims },
+        lastCreatedRackId: id,
+        nextRackNumber: num + 1,
+      });
+      setSelectedRackId(id);
+      const originNote = prev.racks.length === 0 ? 'estándar' : 'heredado';
+      showToast(
+        `${label} agregado (${fmtNum(dims.width)}×${fmtNum(dims.depth)}×${fmtNum(dims.height)} m · ${originNote})`,
+        'success'
+      );
+    },
+    [showToast]
+  );
+
+  const handleSaveRack = useCallback(
+    (updated: RackItem): { ok: boolean; error?: string } => {
+      const prev = latestWorkspaceRef.current;
+      const others = prev.racks.filter((r) => r.id !== updated.id);
+      const placed = findNearestValidPlacement(updated, others, prev.room);
+      if (!placed) {
+        return {
+          ok: false,
+          error: 'No cabe dentro del recinto sin colisionar con otros racks. Reduce sus medidas o amplía la sala.',
+        };
+      }
+
+      const isLast = prev.lastCreatedRackId === updated.id;
+      setWorkspace({
+        ...prev,
+        racks: prev.racks.map((r) => (r.id === updated.id ? placed.rack : r)),
+        lastRackTemplate: isLast
+          ? { width: placed.rack.width, depth: placed.rack.depth, height: placed.rack.height }
+          : prev.lastRackTemplate,
+      });
+      showToast(
+        placed.nudged
+          ? `${placed.rack.label} actualizado (posición ajustada para evitar colisión).`
+          : `${placed.rack.label} actualizado.`,
+        'success'
+      );
+      return { ok: true };
+    },
+    [showToast]
+  );
+
+  const handleRackMoveEnd = useCallback((rackId: string, x: number, z: number) => {
+    setWorkspace((prev) => ({
+      ...prev,
+      racks: prev.racks.map((r) => (r.id === rackId ? { ...r, x, z } : r)),
+    }));
+  }, []);
+
+  const handleRotateRack = useCallback(
+    (rackId: string, deltaDeg: number) => {
+      const prev = latestWorkspaceRef.current;
+      const target = prev.racks.find((r) => r.id === rackId);
+      if (!target) return;
+      const others = prev.racks.filter((r) => r.id !== rackId);
+      const candidate: RackItem = {
+        ...target,
+        rotation: normalizeAngle(target.rotation + deltaDeg),
+      };
+      const placed = findNearestValidPlacement(candidate, others, prev.room);
+      if (!placed) {
+        showToast(`No hay espacio suficiente para rotar ${target.label}.`, 'warning');
+        return;
+      }
+      setWorkspace({
+        ...prev,
+        racks: prev.racks.map((r) => (r.id === rackId ? placed.rack : r)),
+      });
+      if (placed.nudged) {
+        showToast(`${target.label} rotado a ${Math.round(placed.rack.rotation)}° (ajustado sin colisión).`, 'info');
+      }
+    },
+    [showToast]
+  );
+
+  const handleDuplicateRack = useCallback(
+    (rackId: string) => {
+      const prev = latestWorkspaceRef.current;
+      const source = prev.racks.find((r) => r.id === rackId);
+      if (!source) return;
+      handleAddRack({ width: source.width, depth: source.depth, height: source.height });
+    },
+    [handleAddRack]
+  );
+
+  const handleDeleteRack = useCallback(
+    (rackId: string) => {
+      setWorkspace((prev) => {
+        const removed = prev.racks.find((r) => r.id === rackId);
+        const remaining = prev.racks.filter((r) => r.id !== rackId);
+        if (removed) showToast(`${removed.label} eliminado.`, 'info');
+        const nextLast =
+          remaining.length === 0
+            ? null
+            : prev.lastCreatedRackId === rackId
+              ? remaining[remaining.length - 1].id
+              : prev.lastCreatedRackId;
+        const nextTpl =
+          remaining.length === 0 ? { ...DEFAULT_RACK_TEMPLATE } : prev.lastRackTemplate;
+        return {
+          ...prev,
+          racks: remaining,
+          lastCreatedRackId: nextLast,
+          lastRackTemplate: nextTpl,
+          nextRackNumber: remaining.length === 0 ? 1 : prev.nextRackNumber,
+        };
+      });
+      setSelectedRackId((cur) => (cur === rackId ? null : cur));
+    },
+    [showToast]
+  );
+
+  const handleClearAllRacks = useCallback(() => {
+    setWorkspace((prev) => ({
+      ...prev,
+      racks: [],
+      lastRackTemplate: { ...DEFAULT_RACK_TEMPLATE },
+      lastCreatedRackId: null,
+      nextRackNumber: 1,
+    }));
+    setSelectedRackId(null);
+    showToast('Todos los racks fueron eliminados. El próximo usará medidas estándar 42U.', 'info');
+  }, [showToast]);
+
+  const handleApplyLayout = useCallback(
+    (mode: LayoutMode, options: LayoutOptions) => {
+      const prev = latestWorkspaceRef.current;
+      const res = arrangeRacks(prev.racks, mode, prev.room, prev.door, options);
+      if (!res.success) {
+        showToast(res.message, 'warning');
+        return;
+      }
+      setWorkspace({ ...prev, racks: res.racks });
+      showToast(res.message, res.relaxed ? 'info' : 'success');
+    },
+    [showToast]
+  );
+
+  const handleToggleAirflow = useCallback(
+    (mode: Exclude<AirflowMode, 'idle'>) => {
+      setAirflowMode((cur) => {
+        const next = cur === mode ? 'idle' : mode;
+        if (next !== 'idle') {
+          setGasStatus(IDLE_GAS);
+        }
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleToggleGas = useCallback(() => {
+    if (gasStatus.phase !== 'idle') {
+      const next = viewportRef.current?.stopGas();
+      setGasStatus(next ?? IDLE_GAS);
+    } else {
+      setAirflowMode('idle');
+      const next = viewportRef.current?.startGas();
+      if (next) setGasStatus(next);
+    }
+  }, [gasStatus.phase]);
+
+  // Atajo de teclado: R para rotar el rack seleccionado cuando no hay modal abierto
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (activeModal !== null) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if ((e.key === 'r' || e.key === 'R') && selectedRackId) {
+        e.preventDefault();
+        handleRotateRack(selectedRackId, e.shiftKey ? -90 : 90);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeModal, selectedRackId, handleRotateRack]);
+
+  const activeTool: ActiveToolId =
+    activeModal === null || activeModal.type === 'editRack'
+      ? null
+      : activeModal.type === 'simulator'
+        ? activeModal.tab
+        : activeModal.type;
+
+  return (
+    <div className="flex flex-col w-full h-dvh overflow-hidden bg-[#e4ebf2] dark:bg-[#0b1220] text-slate-900 dark:text-slate-100 transition-colors duration-200">
+      {/* Barra superior en carrusel: solo funcionalidades (sin nombre del proyecto) */}
+      <TopBar
+        rackCount={workspace.racks.length}
+        nextTemplate={effectiveNextTemplate}
+        gasAgent={workspace.gasAgent}
+        gasPhase={gasStatus.phase}
+        airflowMode={airflowMode}
+        targetPressurePa={workspace.fanTest.targetPressurePa}
+        theme={workspace.preferences.theme}
+        saveStatus={saveStatus}
+        activeTool={activeTool}
+        onOpenRoom={() => setActiveModal({ type: 'room', tab: 'room' })}
+        onOpenDoor={() => setActiveModal({ type: 'door' })}
+        onOpenRacks={() => setActiveModal({ type: 'racks' })}
+        onQuickAddRack={() => handleAddRack()}
+        onOpenLayout={() => setActiveModal({ type: 'layout' })}
+        onToggleAirflow={handleToggleAirflow}
+        onToggleGas={handleToggleGas}
+        onOpenSimulator={(tab) => setActiveModal({ type: 'simulator', tab })}
+        onOpenSummary={() => setActiveModal({ type: 'summary' })}
+        onToggleTheme={handleToggleTheme}
+        onOpenSettings={() => setActiveModal({ type: 'settings' })}
+      />
+
+      {/* Visor 3D principal (Three.js) */}
+      <Viewport3D
+        ref={viewportRef}
+        room={workspace.room}
+        door={workspace.door}
+        racks={workspace.racks}
+        selectedRack={selectedRack}
+        tallestRack={metrics.tallestRack}
+        tallestTiedCount={metrics.tallestTiedCount}
+        gasAgent={workspace.gasAgent}
+        gasStatus={gasStatus}
+        airflowMode={airflowMode}
+        targetPressurePa={workspace.fanTest.targetPressurePa}
+        fanTestResults={fanTestResults}
+        gasHoldModel={workspace.fanTest.holdModel}
+        gasDischargeTimeSec={workspace.fanTest.dischargeTimeSec}
+        gasInitialConcPct={workspace.fanTest.initialConcPct}
+        gasMinimumConcPct={workspace.fanTest.minimumHoldConcPct}
+        lowerLeakageFraction={workspace.fanTest.lowerLeakageFraction}
+        preferences={workspace.preferences}
+        onToggleAnnotations={() =>
+          handleChangePreferences({
+            ...workspace.preferences,
+            showAnnotations: !workspace.preferences.showAnnotations,
+          })
+        }
+        onStopAirflow={() => setAirflowMode('idle')}
+        onOpenSimulator={() => setActiveModal({ type: 'simulator', tab: 'fantest' })}
+        onRackClick={(rackId) => {
+          setSelectedRackId(rackId);
+          setActiveModal({ type: 'editRack', rackId });
+        }}
+        onRackSelect={setSelectedRackId}
+        onRackMoveEnd={handleRackMoveEnd}
+        onRotateSelected={(delta) => {
+          if (selectedRackId) handleRotateRack(selectedRackId, delta);
+        }}
+        onEditSelected={() => {
+          if (selectedRackId) setActiveModal({ type: 'editRack', rackId: selectedRackId });
+        }}
+        onDuplicateSelected={() => {
+          if (selectedRackId) handleDuplicateRack(selectedRackId);
+        }}
+        onDoorClick={() => setActiveModal({ type: 'door' })}
+        onGasStatus={setGasStatus}
+      />
+
+      {/* Panel inferior arrastrable / ocultable con copiado rápido por dato */}
+      <TelemetryDock
+        room={workspace.room}
+        environment={workspace.environment}
+        metrics={metrics}
+        fanTestResults={fanTestResults}
+        rackCount={workspace.racks.length}
+        collapsed={workspace.preferences.dockCollapsed}
+        onCollapsedChange={(dockCollapsed) =>
+          handleChangePreferences({ ...workspace.preferences, dockCollapsed })
+        }
+        onCopied={handleCopied}
+        onOpenRoom={() => setActiveModal({ type: 'room', tab: 'room' })}
+        onOpenEnvironment={() => setActiveModal({ type: 'room', tab: 'env' })}
+        onOpenSimulator={() => setActiveModal({ type: 'simulator', tab: 'fantest' })}
+      />
+
+      {/* Ventanas modales */}
+      <RoomModal
+        open={activeModal?.type === 'room'}
+        initialTab={activeModal?.type === 'room' ? activeModal.tab : 'room'}
+        room={workspace.room}
+        environment={workspace.environment}
+        gasAgent={workspace.gasAgent}
+        racksVolume={metrics.racksVolume}
+        tallestHeight={metrics.tallestRack?.height ?? 0}
+        onClose={() => setActiveModal(null)}
+        onSave={handleSaveRoom}
+        onResetDefault={handleResetDefault}
+        onCopied={handleCopied}
+      />
+
+      <DoorModal
+        open={activeModal?.type === 'door'}
+        door={workspace.door}
+        room={workspace.room}
+        onClose={() => setActiveModal(null)}
+        onChange={handleDoorChange}
+      />
+
+      <RackEditModal
+        rack={editingRack}
+        room={workspace.room}
+        isTallest={Boolean(editingRack && metrics.tallestRack?.id === editingRack.id)}
+        isLastCreated={Boolean(editingRack && workspace.lastCreatedRackId === editingRack.id)}
+        onClose={() => setActiveModal(null)}
+        onSave={handleSaveRack}
+        onDuplicate={handleDuplicateRack}
+        onDelete={handleDeleteRack}
+        onCopied={handleCopied}
+      />
+
+      <RackListModal
+        open={activeModal?.type === 'racks'}
+        racks={workspace.racks}
+        room={workspace.room}
+        nextTemplate={effectiveNextTemplate}
+        lastCreatedRackId={workspace.lastCreatedRackId}
+        tallestRackId={metrics.tallestRack?.id ?? null}
+        onClose={() => setActiveModal(null)}
+        onAddRack={(dims) => handleAddRack(dims)}
+        onEditRack={(rackId) => {
+          setSelectedRackId(rackId);
+          setActiveModal({ type: 'editRack', rackId });
+        }}
+        onRotateRack={handleRotateRack}
+        onDuplicateRack={handleDuplicateRack}
+        onDeleteRack={handleDeleteRack}
+        onClearAll={handleClearAllRacks}
+      />
+
+      <LayoutModal
+        open={activeModal?.type === 'layout'}
+        rackCount={workspace.racks.length}
+        onClose={() => setActiveModal(null)}
+        onApply={handleApplyLayout}
+      />
+
+      <SimulatorModal
+        open={activeModal?.type === 'simulator'}
+        initialTab={activeModal?.type === 'simulator' ? activeModal.tab : 'fantest'}
+        room={workspace.room}
+        environment={workspace.environment}
+        metrics={metrics}
+        gasAgent={workspace.gasAgent}
+        fanTest={workspace.fanTest}
+        airflowMode={airflowMode}
+        onClose={() => setActiveModal(null)}
+        onChangeFanTest={handleChangeFanTest}
+        onChangeAgent={handleChangeAgent}
+        onLoadScenario={handleLoadScenario}
+        onSetAirflowMode={(m) => {
+          if (m !== 'idle') setGasStatus(IDLE_GAS);
+          setAirflowMode(m);
+        }}
+        onStartGas={() => {
+          setAirflowMode('idle');
+          const next = viewportRef.current?.startGas();
+          if (next) setGasStatus(next);
+        }}
+        onCopied={handleCopied}
+      />
+
+      <SummaryModal
+        open={activeModal?.type === 'summary'}
+        state={workspace}
+        metrics={metrics}
+        onClose={() => setActiveModal(null)}
+        onCopied={handleCopied}
+      />
+
+      <SettingsModal
+        open={activeModal?.type === 'settings'}
+        preferences={workspace.preferences}
+        storageBackend={storageBackend}
+        state={workspace}
+        metrics={metrics}
+        onClose={() => setActiveModal(null)}
+        onChangePreferences={handleChangePreferences}
+        onResetWorkspace={handleResetDefault}
+        onCopied={handleCopied}
+      />
+
+      {/* Notificación flotante (toast) */}
+      {toast && (
+        <div
+          key={toast.id}
+          role="status"
+          aria-live="polite"
+          className={cn(
+            'fixed left-1/2 z-[60] inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-[11px] sm:text-xs font-semibold shadow-lg border backdrop-blur-md max-w-[92vw] rv-toast-in',
+            airflowMode !== 'idle' || gasStatus.phase !== 'idle'
+              ? 'top-[12.5rem] sm:top-32'
+              : 'top-[3.4rem] sm:top-14',
+            toast.tone === 'success' && 'bg-slate-900/92 text-white border-emerald-400/50',
+            toast.tone === 'info' && 'bg-slate-900/92 text-white border-sky-400/40',
+            toast.tone === 'warning' && 'bg-amber-950/95 text-amber-100 border-amber-400/60'
+          )}
+        >
+          {toast.tone === 'success' && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
+          {toast.tone === 'info' && <Info className="w-3.5 h-3.5 text-sky-400 shrink-0" />}
+          {toast.tone === 'warning' && <AlertCircle className="w-3.5 h-3.5 text-amber-400 shrink-0" />}
+          <span className="leading-snug">{toast.message}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default App;

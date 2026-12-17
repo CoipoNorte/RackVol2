@@ -1,0 +1,259 @@
+import {
+  AGENT_CATEGORY_META,
+  getGasAgentSpec,
+  INTEGRITY_STANDARD_META,
+  RackItem,
+  RoomConfig,
+  RoomMetrics,
+  WALL_META,
+  WorkspaceState,
+} from '../types/rackvol';
+import { computeFanTestResults } from './physics';
+import { computeVentingEstimate, solveMaxAllowableEla10 } from './ventingModel';
+
+export function roundTo(value: number, decimals = 2): number {
+  const factor = Math.pow(10, decimals);
+  return Math.round((value + Number.EPSILON) * factor) / factor;
+}
+
+export function fmtNum(value: number, decimals = 2): string {
+  if (!Number.isFinite(value)) return '0';
+  return value.toFixed(decimals);
+}
+
+export function computeRackVolume(rack: Pick<RackItem, 'width' | 'depth' | 'height'>): number {
+  return rack.width * rack.depth * rack.height;
+}
+
+export function computeRoomMetrics(room: RoomConfig, racks: RackItem[]): RoomMetrics {
+  const width = Math.max(0, room.width);
+  const length = Math.max(0, room.length);
+  const height = Math.max(0, room.height);
+  const protectedH = Math.max(0, Math.min(room.protectedHeight, height));
+
+  const floorArea = width * length;
+  const perimeter = 2 * (width + length);
+  const envelopeArea = 2 * floorArea + perimeter * height;
+  const grossVolume = floorArea * height;
+  const protectedGrossVolume = floorArea * protectedH;
+
+  let racksVolume = 0;
+  let protectedRacksVolume = 0;
+  let tallestRack: RackItem | null = null;
+  let tallestTiedCount = 0;
+  const racksAboveProtected: RackItem[] = [];
+  const racksAboveCeiling: RackItem[] = [];
+
+  for (const rack of racks) {
+    const vol = computeRackVolume(rack);
+    racksVolume += vol;
+
+    const effectiveProtectedH = Math.min(rack.height, protectedH);
+    protectedRacksVolume += rack.width * rack.depth * Math.max(0, effectiveProtectedH);
+
+    if (!tallestRack || rack.height > tallestRack.height + 1e-6) {
+      tallestRack = rack;
+      tallestTiedCount = 1;
+    } else if (Math.abs(rack.height - tallestRack.height) <= 1e-6) {
+      tallestTiedCount += 1;
+    }
+
+    if (rack.height > protectedH + 1e-4) {
+      racksAboveProtected.push(rack);
+    }
+    if (rack.height > height + 1e-4) {
+      racksAboveCeiling.push(rack);
+    }
+  }
+
+  const netVolume = Math.max(0, grossVolume - racksVolume);
+  const protectedNetVolume = Math.max(0, protectedGrossVolume - protectedRacksVolume);
+  const occupancyPct = grossVolume > 0 ? Math.min(100, (racksVolume / grossVolume) * 100) : 0;
+
+  return {
+    grossVolume,
+    floorArea,
+    perimeter,
+    envelopeArea,
+    racksVolume,
+    netVolume,
+    protectedGrossVolume,
+    protectedRacksVolume,
+    protectedNetVolume,
+    occupancyPct,
+    tallestRack,
+    tallestTiedCount,
+    racksAboveProtected,
+    racksAboveCeiling,
+  };
+}
+
+export function buildTextReport(state: WorkspaceState, metrics: RoomMetrics): string {
+  const { room, environment, door, racks, gasAgent } = state;
+  const ftRes = computeFanTestResults(room, metrics, environment, state.fanTest, gasAgent);
+  const maxEla = solveMaxAllowableEla10(
+    room,
+    metrics,
+    environment,
+    state.fanTest,
+    gasAgent,
+    ftRes.leakExponent,
+    state.fanTest.holdModel
+  );
+  const venting = computeVentingEstimate(
+    metrics,
+    environment,
+    state.fanTest,
+    gasAgent,
+    ftRes.flowCoefficientM3hPerPaN,
+    ftRes.leakExponent
+  );
+  const lines = [
+    `=== RackVol · Resumen Fan Test Integrity ===`,
+    `Recinto: ${room.name}`,
+    `Agente de referencia: ${gasAgent} (${getGasAgentSpec(gasAgent).note} · ${AGENT_CATEGORY_META[getGasAgentSpec(gasAgent).category].short} · GWP ${getGasAgentSpec(gasAgent).gwp} · ODP ${getGasAgentSpec(gasAgent).odp})`,
+    ``,
+    `[Dimensiones del Recinto]`,
+    `Ancho (X): ${fmtNum(room.width)} m`,
+    `Largo (Z): ${fmtNum(room.length)} m`,
+    `Alto (Y): ${fmtNum(room.height)} m`,
+    `Altura protegida: ${fmtNum(room.protectedHeight)} m`,
+    `Área de planta: ${fmtNum(metrics.floorArea)} m²`,
+    `Perímetro: ${fmtNum(metrics.perimeter)} m`,
+    `Área envolvente total: ${fmtNum(metrics.envelopeArea)} m²`,
+    ``,
+    `[Volúmenes]`,
+    `Volumen bruto: ${fmtNum(metrics.grossVolume)} m³`,
+    `Volumen ocupado por racks (${racks.length}): ${fmtNum(metrics.racksVolume)} m³ (${fmtNum(metrics.occupancyPct, 1)}%)`,
+    `Volumen neto: ${fmtNum(metrics.netVolume)} m³`,
+    `Volumen neto protegido (0–${fmtNum(room.protectedHeight)} m): ${fmtNum(metrics.protectedNetVolume)} m³`,
+    metrics.tallestRack
+      ? `Rack más alto: ${metrics.tallestRack.label} — ${fmtNum(metrics.tallestRack.height)} m (${fmtNum(metrics.tallestRack.width)} × ${fmtNum(metrics.tallestRack.depth)} m)`
+      : `Rack más alto: Sin racks`,
+    ``,
+    `[Parámetros Ambientales y Sitio]`,
+    `Altura geológica (elevación): ${fmtNum(environment.elevationMsnm, 0)} msnm`,
+    `Temperatura actual: ${fmtNum(environment.tempCurrent, 1)} °C`,
+    `Temperatura mediana anual: ${fmtNum(environment.tempMedian, 1)} °C`,
+    `Humedad actual: ${fmtNum(environment.humidityCurrent, 1)} %`,
+    `Humedad mediana anual: ${fmtNum(environment.humidityMedian, 1)} %`,
+    ``,
+    `[Puerta / Fan Test]`,
+    `Pared: ${WALL_META[door.wall].label} (${fmtNum(door.width)} × ${fmtNum(door.height)} m, despl. ${fmtNum(door.offset)} m)`,
+    `Protocolo seleccionado: ${INTEGRITY_STANDARD_META[state.fanTest.standard].label}`,
+    `Baseline con fan apagado: ${fmtNum(state.fanTest.testBaselinePressurePa, 1)} Pa`,
+    `Temperatura de ensayo: interior ${fmtNum(state.fanTest.testInsideTempC, 1)} °C · exterior ${fmtNum(state.fanTest.testOutsideTempC, 1)} °C`,
+    `Perfil de fuga: ${state.fanTest.leakProfile}${state.fanTest.leakProfile === 'custom' ? ` (${fmtNum(state.fanTest.customElaCm2, 0)} cm² supuesto)` : ' (supuesto, no medido)'}`,
+    `Puntos guardados: ${state.fanTest.readings.length} (no se mezclan datos simulados con mediciones manuales)`,
+    `Modelo de hold educativo: ${state.fanTest.holdModel} · ci ${fmtNum(state.fanTest.initialConcPct, 2)}% · cmin ${fmtNum(state.fanTest.minimumHoldConcPct, 2)}% · F ${fmtNum(state.fanTest.lowerLeakageFraction, 2)}`,
+    `Curva Q = k₁ × ΔPⁿ: k₁=${fmtNum(ftRes.flowCoefficientM3hPerPaN, 2)} (m³/h)/Paⁿ · n=${fmtNum(ftRes.leakExponent, 3)} · EqLA₁₀=${fmtNum(ftRes.elaCm2, 1)} cm² · EqLA₁₂₅=${fmtNum(venting.eqLa125Cm2, 0)} cm²`,
+    `Hold Time est. (${state.fanTest.holdModel}): ${ftRes.estimatedHoldTimeMin === null ? '—' : `${fmtNum(ftRes.estimatedHoldTimeMin, 1)} min`} · Máx. EqLA₁₀ perm.: ${maxEla === null ? '—' : `${maxEla} cm²`}`,
+    `Screening PRV (+): Pico=${fmtNum(venting.peakPressurePa, 0)} Pa (límite ${fmtNum(venting.enclosureLimitPa, 0)} Pa) · Req=${fmtNum(venting.requiredVentArea125Cm2, 0)} cm² · Extra PRV=${fmtNum(venting.additionalPrvCm2, 0)} cm²`,
+    state.fanTest.bclaCm2 !== null ? `BCLA registrado: ${fmtNum(state.fanTest.bclaCm2, 1)} cm²` : `BCLA registrado: No indicado`,
+  ];
+
+  if (state.fanTest.readings.length > 0) {
+    lines.push(
+      ``,
+      `[Lecturas Fan Test guardadas · ΔP inducida (Pa) y caudal del equipo (m³/h)]`,
+      `Fuente\tDirección\tΔP (Pa)\tFlow (m³/h)`
+    );
+    for (const reading of state.fanTest.readings) {
+      lines.push(
+        `${reading.source === 'simulated' ? 'DEMO' : 'MANUAL'}\t${reading.direction === 'pressurize' ? 'Presurización +' : 'Despresurización -'}\t${fmtNum(reading.inducedPressurePa, 2)}\t${fmtNum(reading.flowM3h, 2)}`
+      );
+    }
+  }
+
+  if (racks.length > 0) {
+    lines.push(``, `[Inventario de Racks (${racks.length})]`);
+    for (const r of racks) {
+      lines.push(
+        `- ${r.label}: ${fmtNum(r.width)} × ${fmtNum(r.depth)} × ${fmtNum(r.height)} m = ${fmtNum(computeRackVolume(r), 3)} m³ (pos ${fmtNum(r.x)}, ${fmtNum(r.z)} m · ${Math.round(r.rotation)}°)`
+      );
+    }
+  }
+
+  return lines.join('\n');
+}
+
+export function buildTsvReport(state: WorkspaceState, metrics: RoomMetrics): string {
+  const { room, environment, door, racks, gasAgent } = state;
+  const ftRes = computeFanTestResults(room, metrics, environment, state.fanTest, gasAgent);
+  const maxEla = solveMaxAllowableEla10(
+    room,
+    metrics,
+    environment,
+    state.fanTest,
+    gasAgent,
+    ftRes.leakExponent,
+    state.fanTest.holdModel
+  );
+  const venting = computeVentingEstimate(
+    metrics,
+    environment,
+    state.fanTest,
+    gasAgent,
+    ftRes.flowCoefficientM3hPerPaN,
+    ftRes.leakExponent
+  );
+  const rows: Array<[string, string, string]> = [
+    ['Parámetro', 'Valor', 'Unidad'],
+    ['Recinto', room.name, ''],
+    ['Agente', gasAgent, AGENT_CATEGORY_META[getGasAgentSpec(gasAgent).category].short],
+    ['Nombre / Fórmula', `${getGasAgentSpec(gasAgent).note} (${getGasAgentSpec(gasAgent).composition})`, ''],
+    ['GWP / ODP', `${getGasAgentSpec(gasAgent).gwp} / ${getGasAgentSpec(gasAgent).odp}`, ''],
+    ['Ancho (X)', fmtNum(room.width), 'm'],
+    ['Largo (Z)', fmtNum(room.length), 'm'],
+    ['Alto (Y)', fmtNum(room.height), 'm'],
+    ['Altura protegida', fmtNum(room.protectedHeight), 'm'],
+    ['Área de planta', fmtNum(metrics.floorArea), 'm²'],
+    ['Perímetro', fmtNum(metrics.perimeter), 'm'],
+    ['Área envolvente', fmtNum(metrics.envelopeArea), 'm²'],
+    ['Volumen bruto', fmtNum(metrics.grossVolume), 'm³'],
+    ['Cantidad de racks', String(racks.length), 'u'],
+    ['Volumen racks', fmtNum(metrics.racksVolume), 'm³'],
+    ['Volumen neto', fmtNum(metrics.netVolume), 'm³'],
+    ['Volumen neto protegido', fmtNum(metrics.protectedNetVolume), 'm³'],
+    ['Rack más alto', metrics.tallestRack ? fmtNum(metrics.tallestRack.height) : '0.00', 'm'],
+    ['Altura geológica', fmtNum(environment.elevationMsnm, 0), 'msnm'],
+    ['Temperatura actual', fmtNum(environment.tempCurrent, 1), '°C'],
+    ['Temperatura mediana anual', fmtNum(environment.tempMedian, 1), '°C'],
+    ['Humedad actual', fmtNum(environment.humidityCurrent, 1), '%'],
+    ['Humedad mediana anual', fmtNum(environment.humidityMedian, 1), '%'],
+    ['Puerta Fan Test', `${WALL_META[door.wall].label} (${fmtNum(door.width)}x${fmtNum(door.height)})`, 'm'],
+    ['Protocolo Fan Test', INTEGRITY_STANDARD_META[state.fanTest.standard].label, ''],
+    ['Baseline (fan apagado)', fmtNum(state.fanTest.testBaselinePressurePa, 1), 'Pa'],
+    ['Temperatura interior de ensayo', fmtNum(state.fanTest.testInsideTempC, 1), '°C'],
+    ['Temperatura exterior de ensayo', fmtNum(state.fanTest.testOutsideTempC, 1), '°C'],
+    ['Perfil ELA', state.fanTest.leakProfile, state.fanTest.leakProfile === 'custom' ? `${fmtNum(state.fanTest.customElaCm2, 0)} cm² supuesto` : 'supuesto'],
+    ['Modelo hold educativo', state.fanTest.holdModel, 'no es cálculo certificado'],
+    ['Concentración inicial', fmtNum(state.fanTest.initialConcPct, 2), '%'],
+    ['Umbral mínimo hold', fmtNum(state.fanTest.minimumHoldConcPct, 2), '%'],
+    ['Fuga inferior supuesta (F)', fmtNum(state.fanTest.lowerLeakageFraction, 2), 'fracción'],
+    ['EqLA₁₀', fmtNum(ftRes.elaCm2, 1), 'cm²'],
+    ['EqLA₁₂₅ (venting)', fmtNum(venting.eqLa125Cm2, 0), 'cm²'],
+    ['EfLA₄ (ASTM ref.)', fmtNum(venting.efLa4Cm2, 0), 'cm²'],
+    ['Exponente n', fmtNum(ftRes.leakExponent, 3), ''],
+    ['Coeficiente k₁', fmtNum(ftRes.flowCoefficientM3hPerPaN, 2), '(m³/h)/Paⁿ'],
+    ['Hold Time est.', ftRes.estimatedHoldTimeMin === null ? '—' : fmtNum(ftRes.estimatedHoldTimeMin, 1), 'min'],
+    ['Máx. EqLA₁₀ perm. (est.)', maxEla === null ? '—' : String(maxEla), 'cm²'],
+    ['Pico sobrepresión est.', fmtNum(venting.peakPressurePa, 0), 'Pa'],
+    ['PRV adicional est.', fmtNum(venting.additionalPrvCm2, 0), 'cm²'],
+  ];
+  for (const reading of state.fanTest.readings) {
+    const source = reading.source === 'simulated' ? 'DEMO' : 'MANUAL';
+    const direction = reading.direction === 'pressurize' ? 'presuriza +' : 'despresuriza -';
+    rows.push([
+      `ΔP inducida · ${source} · ${direction}`,
+      fmtNum(reading.inducedPressurePa, 2),
+      'Pa',
+    ]);
+    rows.push([
+      `Flow fan · ${source} · ${direction}`,
+      fmtNum(reading.flowM3h, 2),
+      'm³/h',
+    ]);
+  }
+  return rows.map((r) => r.join('\t')).join('\n');
+}

@@ -1,0 +1,306 @@
+import {
+  createDefaultFanTest,
+  createDefaultPreferences,
+  createDefaultWorkspace,
+  CylinderSpecId,
+  DEFAULT_RACK_TEMPLATE,
+  FanTestDirection,
+  FanTestReading,
+  GAS_AGENTS,
+  GasAgent,
+  HoldModel,
+  IntegrityStandard,
+  LeakProfile,
+  RACK_LIMITS,
+  RackItem,
+  ROOM_LIMITS,
+  ThemeMode,
+  WallSide,
+  WorkspaceState,
+} from '../types/rackvol';
+import { clampDoorToRoom, normalizeAngle } from '../utils/rackLayout';
+
+const DB_NAME = 'rackvol_db';
+const DB_VERSION = 1;
+const STORE_NAME = 'workspace';
+const ACTIVE_KEY = 'active_project';
+const FALLBACK_KEY = 'rackvol_workspace_fallback_v1';
+
+export type StorageBackend = 'indexeddb' | 'localstorage' | 'memory';
+
+function clampNum(value: unknown, min: number, max: number, fallback: number): number {
+  const n = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, n));
+}
+
+const VALID_WALLS: WallSide[] = ['north', 'south', 'east', 'west'];
+const VALID_AGENTS: GasAgent[] = GAS_AGENTS.map((a) => a.id);
+const VALID_THEMES: ThemeMode[] = ['light', 'dark'];
+const VALID_LEAKS: LeakProfile[] = ['hermetic', 'good', 'moderate', 'leaky', 'custom'];
+const VALID_CYLS: CylinderSpecId[] = ['80L-200', '80L-300', '140L-300'];
+const VALID_INTEGRITY_STANDARDS: IntegrityStandard[] = ['nfpa2001', 'iso14520'];
+const VALID_HOLD_MODELS: HoldModel[] = ['sharp', 'wide', 'continuous'];
+const VALID_FAN_DIRECTIONS: FanTestDirection[] = ['pressurize', 'depressurize'];
+
+function sanitizeWorkspace(raw: unknown): WorkspaceState {
+  const def = createDefaultWorkspace();
+  if (!raw || typeof raw !== 'object') return def;
+  const obj = raw as Partial<WorkspaceState>;
+
+  const r = obj.room ?? def.room;
+  const width = clampNum(r.width, ROOM_LIMITS.minWidth, ROOM_LIMITS.maxWidth, def.room.width);
+  const length = clampNum(r.length, ROOM_LIMITS.minLength, ROOM_LIMITS.maxLength, def.room.length);
+  const height = clampNum(r.height, ROOM_LIMITS.minHeight, ROOM_LIMITS.maxHeight, def.room.height);
+  const protectedHeight = clampNum(
+    r.protectedHeight,
+    ROOM_LIMITS.minProtected,
+    height,
+    Math.min(def.room.protectedHeight, height)
+  );
+  const room = {
+    name: typeof r.name === 'string' && r.name.trim() ? r.name.trim().slice(0, 60) : def.room.name,
+    width,
+    length,
+    height,
+    protectedHeight,
+  };
+
+  const e = obj.environment ?? def.environment;
+  const environment = {
+    elevationMsnm: clampNum(e.elevationMsnm, -500, 9000, def.environment.elevationMsnm),
+    humidityMedian: clampNum(e.humidityMedian, 0, 100, def.environment.humidityMedian),
+    humidityCurrent: clampNum(e.humidityCurrent, 0, 100, def.environment.humidityCurrent),
+    tempMedian: clampNum(e.tempMedian, -50, 70, def.environment.tempMedian),
+    tempCurrent: clampNum(e.tempCurrent, -50, 70, def.environment.tempCurrent),
+  };
+
+  const d = obj.door ?? def.door;
+  const wall: WallSide = VALID_WALLS.includes(d.wall as WallSide) ? (d.wall as WallSide) : def.door.wall;
+  const door = clampDoorToRoom(
+    {
+      wall,
+      offset: clampNum(d.offset, -20, 20, def.door.offset),
+      width: clampNum(d.width, 0.65, 1.8, def.door.width),
+      height: clampNum(d.height, 1.5, 2.6, def.door.height),
+      fanActive: typeof d.fanActive === 'boolean' ? d.fanActive : true,
+    },
+    room
+  );
+
+  const racks: RackItem[] = Array.isArray(obj.racks)
+    ? obj.racks
+        .filter((item): item is RackItem => Boolean(item && typeof item === 'object'))
+        .map((item, idx) => ({
+          id: typeof item.id === 'string' && item.id ? item.id : `rack-${idx + 1}`,
+          label:
+            typeof item.label === 'string' && item.label.trim()
+              ? item.label.trim().slice(0, 24)
+              : `R-${String(idx + 1).padStart(2, '0')}`,
+          width: clampNum(item.width, RACK_LIMITS.minWidth, RACK_LIMITS.maxWidth, DEFAULT_RACK_TEMPLATE.width),
+          depth: clampNum(item.depth, RACK_LIMITS.minDepth, RACK_LIMITS.maxDepth, DEFAULT_RACK_TEMPLATE.depth),
+          height: clampNum(item.height, RACK_LIMITS.minHeight, RACK_LIMITS.maxHeight, DEFAULT_RACK_TEMPLATE.height),
+          x: clampNum(item.x, 0, room.width, room.width / 2),
+          z: clampNum(item.z, 0, room.length, room.length / 2),
+          rotation: normalizeAngle(clampNum(item.rotation, -3600, 3600, 0)),
+        }))
+    : def.racks;
+
+  const tpl = obj.lastRackTemplate ?? DEFAULT_RACK_TEMPLATE;
+  const lastRackTemplate = {
+    width: clampNum(tpl.width, RACK_LIMITS.minWidth, RACK_LIMITS.maxWidth, DEFAULT_RACK_TEMPLATE.width),
+    depth: clampNum(tpl.depth, RACK_LIMITS.minDepth, RACK_LIMITS.maxDepth, DEFAULT_RACK_TEMPLATE.depth),
+    height: clampNum(tpl.height, RACK_LIMITS.minHeight, RACK_LIMITS.maxHeight, DEFAULT_RACK_TEMPLATE.height),
+  };
+
+  const gasAgent: GasAgent = VALID_AGENTS.includes(obj.gasAgent as GasAgent)
+    ? (obj.gasAgent as GasAgent)
+    : def.gasAgent;
+
+  const nextRackNumber = Math.max(
+    racks.length + 1,
+    Math.floor(clampNum(obj.nextRackNumber, 1, 99999, racks.length + 1))
+  );
+
+  const defPref = createDefaultPreferences();
+  const pRaw = obj.preferences ?? defPref;
+  const preferences = {
+    theme: VALID_THEMES.includes(pRaw.theme as ThemeMode) ? (pRaw.theme as ThemeMode) : defPref.theme,
+    showGrid: typeof pRaw.showGrid === 'boolean' ? pRaw.showGrid : defPref.showGrid,
+    showAnnotations:
+      typeof pRaw.showAnnotations === 'boolean' ? pRaw.showAnnotations : defPref.showAnnotations,
+    showNozzles: typeof pRaw.showNozzles === 'boolean' ? pRaw.showNozzles : defPref.showNozzles,
+    glassOpacityScale: clampNum(pRaw.glassOpacityScale, 0.35, 2.0, defPref.glassOpacityScale),
+    dockCollapsed:
+      typeof pRaw.dockCollapsed === 'boolean' ? pRaw.dockCollapsed : defPref.dockCollapsed,
+  };
+
+  const defFt = createDefaultFanTest();
+  const fRaw = obj.fanTest ?? defFt;
+  const readings: FanTestReading[] = Array.isArray(fRaw.readings)
+    ? fRaw.readings
+        .filter((item): item is FanTestReading => Boolean(item && typeof item === 'object'))
+        .slice(-40)
+        .map((item, idx) => ({
+          id: typeof item.id === 'string' && item.id ? item.id.slice(0, 80) : `reading-${idx + 1}`,
+          direction: VALID_FAN_DIRECTIONS.includes(item.direction as FanTestDirection)
+            ? (item.direction as FanTestDirection)
+            : 'pressurize',
+          inducedPressurePa: clampNum(item.inducedPressurePa, 0, 1000, 0),
+          flowM3h: clampNum(item.flowM3h, 0, 1_000_000, 0),
+          source: item.source === 'simulated' ? 'simulated' : 'manual',
+          createdAt: typeof item.createdAt === 'string' ? item.createdAt : new Date().toISOString(),
+        }))
+    : [];
+  const fanTest = {
+    standard: VALID_INTEGRITY_STANDARDS.includes(fRaw.standard as IntegrityStandard)
+      ? (fRaw.standard as IntegrityStandard)
+      : defFt.standard,
+    targetPressurePa: clampNum(fRaw.targetPressurePa, 10, 75, defFt.targetPressurePa),
+    leakExponent: clampNum(fRaw.leakExponent, 0.45, 1.1, defFt.leakExponent),
+    leakProfile: VALID_LEAKS.includes(fRaw.leakProfile as LeakProfile)
+      ? (fRaw.leakProfile as LeakProfile)
+      : defFt.leakProfile,
+    customElaCm2: clampNum(fRaw.customElaCm2, 10, 2000, defFt.customElaCm2),
+    testBaselinePressurePa: clampNum(fRaw.testBaselinePressurePa, 0, 100, defFt.testBaselinePressurePa),
+    testInsideTempC: clampNum(fRaw.testInsideTempC, -50, 70, defFt.testInsideTempC),
+    testOutsideTempC: clampNum(fRaw.testOutsideTempC, -50, 70, defFt.testOutsideTempC),
+    readings,
+    lowerLeakageFraction: clampNum(fRaw.lowerLeakageFraction, 0.15, 0.5, defFt.lowerLeakageFraction),
+    holdBiasPressurePa: clampNum(fRaw.holdBiasPressurePa, -100, 100, defFt.holdBiasPressurePa),
+    enclosurePressureLimitPa: clampNum(
+      fRaw.enclosurePressureLimitPa,
+      100,
+      2000,
+      defFt.enclosurePressureLimitPa
+    ),
+    bclaCm2:
+      typeof fRaw.bclaCm2 === 'number' && Number.isFinite(fRaw.bclaCm2)
+        ? Math.max(0, Math.min(5000, fRaw.bclaCm2))
+        : null,
+    holdModel: VALID_HOLD_MODELS.includes(fRaw.holdModel as HoldModel)
+      ? (fRaw.holdModel as HoldModel)
+      : defFt.holdModel,
+    initialConcPct: clampNum(fRaw.initialConcPct, 0.1, 90, defFt.initialConcPct),
+    minimumHoldConcPct: clampNum(fRaw.minimumHoldConcPct, 0.1, 90, defFt.minimumHoldConcPct),
+    requiredHoldTimeMin: clampNum(fRaw.requiredHoldTimeMin, 0.5, 240, defFt.requiredHoldTimeMin),
+    dischargeTimeSec: clampNum(fRaw.dischargeTimeSec, 1, 600, defFt.dischargeTimeSec),
+    cylinderSpec: VALID_CYLS.includes(fRaw.cylinderSpec as CylinderSpecId)
+      ? (fRaw.cylinderSpec as CylinderSpecId)
+      : defFt.cylinderSpec,
+    designConcPct: clampNum(fRaw.designConcPct, 2, 70, defFt.designConcPct),
+    useProtectedVolume:
+      typeof fRaw.useProtectedVolume === 'boolean'
+        ? fRaw.useProtectedVolume
+        : defFt.useProtectedVolume,
+  };
+
+  return {
+    version: 2,
+    room,
+    environment,
+    door,
+    racks,
+    lastRackTemplate,
+    lastCreatedRackId: typeof obj.lastCreatedRackId === 'string' ? obj.lastCreatedRackId : null,
+    nextRackNumber,
+    gasAgent,
+    preferences,
+    fanTest,
+    updatedAt: typeof obj.updatedAt === 'string' ? obj.updatedAt : new Date().toISOString(),
+  };
+}
+
+let dbPromise: Promise<IDBDatabase> | null = null;
+
+function openDb(): Promise<IDBDatabase> {
+  if (dbPromise) return dbPromise;
+  dbPromise = new Promise((resolve, reject) => {
+    if (typeof window === 'undefined' || !('indexedDB' in window)) {
+      reject(new Error('IndexedDB no disponible'));
+      return;
+    }
+    const request = window.indexedDB.open(DB_NAME, DB_VERSION);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(STORE_NAME)) {
+        db.createObjectStore(STORE_NAME);
+      }
+    };
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onversionchange = () => {
+        db.close();
+        dbPromise = null;
+      };
+      resolve(db);
+    };
+    request.onerror = () => {
+      dbPromise = null;
+      reject(request.error ?? new Error('Error al abrir IndexedDB'));
+    };
+  });
+  return dbPromise;
+}
+
+export async function loadWorkspace(): Promise<{
+  state: WorkspaceState;
+  backend: StorageBackend;
+  isNew: boolean;
+}> {
+  try {
+    const db = await openDb();
+    const record = await new Promise<unknown>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const store = tx.objectStore(STORE_NAME);
+      const req = store.get(ACTIVE_KEY);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+
+    if (record) {
+      return { state: sanitizeWorkspace(record), backend: 'indexeddb', isNew: false };
+    }
+    const initial = createDefaultWorkspace();
+    await saveWorkspace(initial);
+    return { state: initial, backend: 'indexeddb', isNew: true };
+  } catch {
+    try {
+      const raw = window.localStorage.getItem(FALLBACK_KEY);
+      if (raw) {
+        return { state: sanitizeWorkspace(JSON.parse(raw)), backend: 'localstorage', isNew: false };
+      }
+      const initial = createDefaultWorkspace();
+      window.localStorage.setItem(FALLBACK_KEY, JSON.stringify(initial));
+      return { state: initial, backend: 'localstorage', isNew: true };
+    } catch {
+      return { state: createDefaultWorkspace(), backend: 'memory', isNew: true };
+    }
+  }
+}
+
+export async function saveWorkspace(state: WorkspaceState): Promise<StorageBackend> {
+  const payload: WorkspaceState = {
+    ...state,
+    updatedAt: new Date().toISOString(),
+  };
+  try {
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const store = tx.objectStore(STORE_NAME);
+      store.put(payload, ACTIVE_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+    return 'indexeddb';
+  } catch {
+    try {
+      window.localStorage.setItem(FALLBACK_KEY, JSON.stringify(payload));
+      return 'localstorage';
+    } catch {
+      return 'memory';
+    }
+  }
+}

@@ -1,0 +1,208 @@
+import React, { useState } from 'react';
+import {
+  BookOpen,
+  FlaskConical,
+  Gauge,
+  Info,
+  SlidersHorizontal,
+} from 'lucide-react';
+import { TrainingScenario } from '../../data/trainingData';
+import {
+  AirflowMode,
+  EnvironmentConfig,
+  FanTestConfig,
+  GasAgent,
+  RoomConfig,
+  RoomMetrics,
+} from '../../types/rackvol';
+import { cn } from '../../utils/cn';
+import { analyzeFanTestReadings } from '../../utils/fanTestAnalysis';
+import { computeAirProperties, computeFanTestResults } from '../../utils/physics';
+import { Modal } from '../Modal';
+import { AgentsTab } from '../simulator/AgentsTab';
+import { FlowAndHoldTab } from '../simulator/FlowAndHoldTab';
+import { LearnTab } from '../simulator/LearnTab';
+import { ReadingsTab } from '../simulator/ReadingsTab';
+
+export type SimulatorTab = 'fantest' | 'readings' | 'agents' | 'learn';
+
+interface SimulatorModalProps {
+  open: boolean;
+  initialTab: SimulatorTab;
+  room: RoomConfig;
+  environment: EnvironmentConfig;
+  metrics: RoomMetrics;
+  gasAgent: GasAgent;
+  fanTest: FanTestConfig;
+  airflowMode: AirflowMode;
+  onClose: () => void;
+  onChangeFanTest: (next: FanTestConfig) => void;
+  onChangeAgent: (agent: GasAgent) => void;
+  onLoadScenario: (scenario: TrainingScenario) => void;
+  onSetAirflowMode: (mode: AirflowMode) => void;
+  onStartGas: () => void;
+  onCopied: (label: string, value: string) => void;
+}
+
+export const SimulatorModal: React.FC<SimulatorModalProps> = ({
+  open,
+  initialTab,
+  room,
+  environment,
+  metrics,
+  gasAgent,
+  fanTest,
+  airflowMode,
+  onClose,
+  onChangeFanTest,
+  onChangeAgent,
+  onLoadScenario,
+  onSetAirflowMode,
+  onStartGas,
+  onCopied,
+}) => {
+  const [tab, setTab] = useState<SimulatorTab>(initialTab);
+  const [prevOpen, setPrevOpen] = useState(open);
+
+  if (open !== prevOpen) {
+    setPrevOpen(open);
+    if (open) setTab(initialTab);
+  }
+
+  const air = computeAirProperties(environment);
+  const ftRes = computeFanTestResults(room, metrics, environment, fanTest, gasAgent);
+  const testAnalysis = analyzeFanTestReadings(fanTest);
+
+  const handleLoadScenario = (scenario: TrainingScenario) => {
+    onLoadScenario(scenario);
+    // Abrir directamente la pestaña donde se observa mejor el fenómeno del caso
+    if (scenario.id === 'high-baseline' || scenario.id === 'asymmetry-damper') {
+      setTab('readings');
+    } else if (scenario.id === 'high-altitude') {
+      setTab('agents');
+    } else {
+      setTab('fantest');
+    }
+  };
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={
+        tab === 'fantest'
+          ? 'Laboratorio de Flujo, Retención y PRV'
+          : tab === 'readings'
+            ? 'Protocolo y Curva Q-P (FanTestic)'
+            : tab === 'agents'
+              ? 'Agentes Limpios y Dimensionamiento'
+              : 'Academia Práctica · Casos y Quiz'
+      }
+      subtitle="Simulación educativa de integridad de envolvente, gases inertes y halocarbonos"
+      icon={
+        tab === 'fantest' ? (
+          <Gauge className="w-4.5 h-4.5 text-teal-600 dark:text-teal-400" />
+        ) : tab === 'readings' ? (
+          <SlidersHorizontal className="w-4.5 h-4.5 text-sky-600 dark:text-sky-400" />
+        ) : tab === 'agents' ? (
+          <FlaskConical className="w-4.5 h-4.5 text-emerald-600 dark:text-emerald-400" />
+        ) : (
+          <BookOpen className="w-4.5 h-4.5 text-orange-600 dark:text-orange-400" />
+        )
+      }
+      accentClass="bg-gradient-to-r from-cyan-500 via-purple-500 to-emerald-500"
+      maxWidthClass="max-w-4xl"
+      footer={
+        <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+          <span className="text-[10.5px] text-slate-500 dark:text-slate-400 inline-flex items-center gap-1">
+            <Info className="w-3.5 h-3.5 shrink-0" />
+            Herramienta educativa y de pre-diseño. Validar resultados finales en FanTestic Integrity / NFPA 2001 / ISO 14520.
+          </span>
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-1.5 rounded-lg text-xs font-semibold text-white bg-slate-900 dark:bg-sky-500 dark:text-slate-950 hover:bg-slate-800 dark:hover:bg-sky-400"
+          >
+            Listo
+          </button>
+        </div>
+      }
+    >
+      <div className="space-y-3">
+        {/* Navegación por pestañas */}
+        <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80">
+          {[
+            { id: 'fantest' as const, label: 'Aire y PRV', mobileLabel: 'Aire', icon: Gauge },
+            { id: 'readings' as const, label: 'Ensayo Q-P', mobileLabel: 'Ensayo', icon: SlidersHorizontal },
+            { id: 'agents' as const, label: 'Agentes', mobileLabel: 'Agentes', icon: FlaskConical },
+            { id: 'learn' as const, label: 'Aprender', mobileLabel: 'Aprender', icon: BookOpen },
+          ].map((t) => {
+            const Icon = t.icon;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTab(t.id)}
+                className={cn(
+                  'inline-flex items-center justify-center gap-1 sm:gap-1.5 py-2 px-1 rounded-lg text-[10.5px] sm:text-xs font-semibold transition-all',
+                  tab === t.id
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                )}
+              >
+                <Icon className="w-3.5 h-3.5 shrink-0" />
+                <span className="sm:hidden truncate">{t.mobileLabel}</span>
+                <span className="hidden sm:inline truncate">{t.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {tab === 'fantest' && (
+          <FlowAndHoldTab
+            room={room}
+            environment={environment}
+            metrics={metrics}
+            gasAgent={gasAgent}
+            fanTest={fanTest}
+            airflowMode={airflowMode}
+            air={air}
+            ftRes={ftRes}
+            onChangeFanTest={onChangeFanTest}
+            onSetAirflowMode={onSetAirflowMode}
+            onStartGas={onStartGas}
+            onClose={onClose}
+            onCopied={onCopied}
+          />
+        )}
+
+        {tab === 'readings' && (
+          <ReadingsTab
+            fanTest={fanTest}
+            testAnalysis={testAnalysis}
+            effectiveElaCm2={ftRes.elaCm2}
+            effectiveK1={ftRes.flowCoefficientM3hPerPaN}
+            effectiveN={ftRes.leakExponent}
+            onChangeFanTest={onChangeFanTest}
+            onCopied={onCopied}
+          />
+        )}
+
+        {tab === 'agents' && (
+          <AgentsTab
+            room={room}
+            environment={environment}
+            metrics={metrics}
+            gasAgent={gasAgent}
+            fanTest={fanTest}
+            onChangeAgent={onChangeAgent}
+            onChangeFanTest={onChangeFanTest}
+            onCopied={onCopied}
+          />
+        )}
+
+        {tab === 'learn' && <LearnTab onLoadScenario={handleLoadScenario} />}
+      </div>
+    </Modal>
+  );
+};
