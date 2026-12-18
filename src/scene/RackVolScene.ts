@@ -505,6 +505,21 @@ export class RackVolScene {
     this.gasSim.setScenario(opts);
   }
 
+  /** Ajusta el zoom de la cámara multiplicando la distancia al objetivo. */
+  public zoomBy(distanceFactor: number): void {
+    this.camTween = null;
+    const target = this.controls.target;
+    const offset = this.camera.position.clone().sub(target);
+    const dist = THREE.MathUtils.clamp(
+      offset.length() * distanceFactor,
+      this.controls.minDistance,
+      this.controls.maxDistance
+    );
+    offset.setLength(dist);
+    this.camera.position.copy(target).add(offset);
+    this.controls.update();
+  }
+
   public setCameraPreset(preset: CameraPreset, animate = true): void {
     const W = this.room.width;
     const L = this.room.length;

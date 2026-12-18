@@ -1,6 +1,6 @@
 # Plan de evolución — Recinto avanzado, teclado, ayudas de posicionamiento y Configuración
 
-**Estado:** checklist maestro (S0–S1 completados y desplegados) · **Creado:** 2026-12-18
+**Estado:** checklist maestro (S0–S2 completados y desplegados) · **Creado:** 2026-12-18
 **Política de cierre:** cada segmento se implementa, se verifica con `npx tsc --noEmit` + `npm run build` y se publica con `./deploy.sh "mensaje"` (push forzado a `main` + despliegue forzado a `gh-pages`). No hay pruebas locales del usuario.
 
 Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` completado y desplegado.
@@ -50,22 +50,22 @@ Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` completado y desplegado.
 
 ## Segmento 2 — Teclado global y ayuda de atajos
 
-- [ ] Crear hook/gestor de teclado en `src/hooks/` o `src/utils/shortcuts.ts` que ignore inputs, `select`, `textarea`, `contentEditable`, modales abiertos y combinaciones con Ctrl/Alt/Meta salvo indicación expresa.
-- [ ] Atajos propuestos (catálogo inicial):
-  - [ ] `R` / `Shift+R`: rotar rack seleccionado ±90° (existente, migrar al registro).
-  - [ ] `Tab` / `Shift+Tab`: seleccionar siguiente/anterior rack.
-  - [ ] `Enter`: abrir edición del rack seleccionado.
-  - [ ] `D`: duplicar rack seleccionado.
-  - [ ] `1` / `2` / `3`: vistas 3D / Planta / alternar cotas.
-  - [ ] `+` / `-`: zoom de cámara.
-  - [ ] `G`: iniciar/detener simulación de gas (si no hay modal).
-  - [ ] `P` / `Shift+P`: presurizar / despresurizar (`+Pa` / `-Pa`).
-  - [ ] `?` / `F1`: abrir ayuda rápida de atajos.
-  - [ ] `Esc`: cerrar modal/ayuda (unificar con `Modal.tsx`).
-- [ ] Teclas de movimiento fino con flechas se implementan en Segmento 3 (ayudas de posicionamiento).
-- [ ] Añadir modal/overlay **Ayuda de teclado** con tabla de atajos y nota de que `R`/`Shift+R` solo aplican con rack seleccionado.
-- [ ] Respetar `preferences.keyboard.enabled`.
-- [ ] `./deploy.sh` del segmento. **Criterio:** atajos funcionan con foco en el visor, no disparan mientras se escribe en inputs, y `?`/`F1` muestra la ayuda.
+- [x] Crear hook/gestor de teclado en `src/hooks/` o `src/utils/shortcuts.ts` que ignore inputs, `select`, `textarea`, `contentEditable`, modales abiertos y combinaciones con Ctrl/Alt/Meta salvo indicación expresa.
+- [x] Atajos propuestos (catálogo inicial):
+  - [x] `R` / `Shift+R`: rotar rack seleccionado ±90° (existente, migrar al registro).
+  - [x] `Tab` / `Shift+Tab`: seleccionar siguiente/anterior rack.
+  - [x] `Enter`: abrir edición del rack seleccionado.
+  - [x] `D`: duplicar rack seleccionado.
+  - [x] `1` / `2` / `3`: vistas 3D / Planta / alternar cotas.
+  - [x] `+` / `-`: zoom de cámara.
+  - [x] `G`: iniciar/detener simulación de gas (si no hay modal).
+  - [x] `P` / `Shift+P`: presurizar / despresurizar (`+Pa` / `-Pa`).
+  - [x] `?` / `F1`: abrir ayuda rápida de atajos.
+  - [x] `Esc`: cerrar modal/ayuda (unificar con `Modal.tsx`).
+- [x] Teclas de movimiento fino con flechas se implementan en Segmento 3 (ayudas de posicionamiento).
+- [x] Añadir modal/overlay **Ayuda de teclado** con tabla de atajos y nota de que `R`/`Shift+R` solo aplican con rack seleccionado.
+- [x] Respetar `preferences.keyboard.enabled`.
+- [x] `./deploy.sh` del segmento. **Criterio:** atajos funcionan con foco en el visor, no disparan mientras se escribe en inputs, y `?`/`F1` muestra la ayuda.
 
 ## Segmento 3 — Ayudas de posicionamiento
 

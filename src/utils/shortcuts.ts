@@ -173,7 +173,24 @@ export const SHORTCUTS: ShortcutDefinition[] = [
 ];
 
 /** Atajos que ya están activos en la versión actual (se irán ampliando por segmento). */
-export const ACTIVE_SHORTCUT_IDS: string[] = ['rotateCW', 'rotateCCW', 'closeModal'];
+export const ACTIVE_SHORTCUT_IDS: string[] = [
+  'rotateCW',
+  'rotateCCW',
+  'nextRack',
+  'prevRack',
+  'editRack',
+  'duplicateRack',
+  'view3d',
+  'viewTop',
+  'toggleAnnotations',
+  'zoomIn',
+  'zoomOut',
+  'toggleGas',
+  'pressurize',
+  'depressurize',
+  'toggleHelp',
+  'closeModal',
+];
 
 export function isShortcutActive(id: string): boolean {
   return ACTIVE_SHORTCUT_IDS.includes(id);

@@ -7,6 +7,7 @@ import {
   CopyPlus,
   Eye,
   EyeOff,
+  HelpCircle,
   Pencil,
   RotateCcw,
   RotateCw,
@@ -34,6 +35,7 @@ export interface Viewport3DHandle {
   startGas: () => GasSimStatus | null;
   stopGas: () => GasSimStatus | null;
   setCamera: (preset: CameraPreset) => void;
+  zoom: (distanceFactor: number) => void;
 }
 
 interface Viewport3DProps {
@@ -57,6 +59,7 @@ interface Viewport3DProps {
   onToggleAnnotations: () => void;
   onStopAirflow: () => void;
   onOpenSimulator: () => void;
+  onOpenHelp: () => void;
   onRackClick: (rackId: string) => void;
   onRackSelect: (rackId: string | null) => void;
   onRackMoveEnd: (rackId: string, x: number, z: number) => void;
@@ -90,6 +93,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
       onToggleAnnotations,
       onStopAirflow,
       onOpenSimulator,
+      onOpenHelp,
       onRackClick,
       onRackSelect,
       onRackMoveEnd,
@@ -194,6 +198,9 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
         setActiveView(preset);
         sceneRef.current?.setCameraPreset(preset, true);
       },
+      zoom: (distanceFactor: number) => {
+        sceneRef.current?.zoomBy(distanceFactor);
+      },
     }));
 
     const handlePreset = (preset: CameraPreset) => {
@@ -260,7 +267,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
             </span>
           </div>
           <span className="hidden sm:inline-block px-2 py-0.5 rounded-md bg-white/62 dark:bg-slate-900/60 backdrop-blur-xs text-[10px] text-slate-600 dark:text-slate-300 w-fit">
-            Clic en rack: editar · Arrastrar: mover · Tecla R: rotar 90°
+            Clic en rack: editar · Arrastrar: mover · R: rotar 90° · ?: ayuda
           </span>
         </div>
 
@@ -313,6 +320,16 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
               <EyeOff className="w-3.5 h-3.5" />
             )}
             <span className="hidden sm:inline">Cotas</span>
+          </button>
+          <span className="w-px h-4 bg-slate-200 dark:bg-slate-700" />
+          <button
+            type="button"
+            onClick={onOpenHelp}
+            title="Ayuda de atajos de teclado (?)"
+            aria-label="Abrir ayuda de atajos de teclado"
+            className="inline-flex items-center justify-center h-7 w-7 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition-colors"
+          >
+            <HelpCircle className="w-4 h-4" />
           </button>
         </div>
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, CheckCircle2, Info } from 'lucide-react';
 import { DoorModal } from './components/modals/DoorModal';
+import { KeyboardHelpModal } from './components/modals/KeyboardHelpModal';
 import { LayoutModal } from './components/modals/LayoutModal';
 import { RackEditModal } from './components/modals/RackEditModal';
 import { RackListModal } from './components/modals/RackListModal';
@@ -36,6 +37,7 @@ import {
   WorkspaceState,
 } from './types/rackvol';
 import { TrainingScenario } from './data/trainingData';
+import { useGlobalShortcuts } from './hooks/useGlobalShortcuts';
 import { computeRoomMetrics, fmtNum, roundTo } from './utils/calculations';
 import { cn } from './utils/cn';
 import { simulateFanTestReadings } from './utils/fanTestAnalysis';
@@ -58,6 +60,7 @@ type ActiveModal =
   | { type: 'simulator'; tab: SimulatorTab }
   | { type: 'summary' }
   | { type: 'settings' }
+  | { type: 'help' }
   | { type: 'editRack'; rackId: string };
 
 interface ToastState {
@@ -529,23 +532,48 @@ export function App() {
     }
   }, [gasStatus.phase]);
 
-  // Atajo de teclado: R para rotar el rack seleccionado cuando no hay modal abierto
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (activeModal !== null) return;
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-      if ((e.key === 'r' || e.key === 'R') && selectedRackId) {
-        e.preventDefault();
-        handleRotateRack(selectedRackId, e.shiftKey ? -90 : 90);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeModal, selectedRackId, handleRotateRack]);
+  const handleOpenHelp = useCallback(() => {
+    setActiveModal((cur) => {
+      if (cur === null) return { type: 'help' };
+      if (cur.type === 'help') return null;
+      return cur;
+    });
+  }, []);
+
+  const handleToggleAnnotationsShortcut = useCallback(() => {
+    const cur = latestWorkspaceRef.current;
+    handleChangePreferences({
+      ...cur.preferences,
+      showAnnotations: !cur.preferences.showAnnotations,
+    });
+  }, [handleChangePreferences]);
+
+  useGlobalShortcuts({
+    enabled: workspace.preferences.keyboard.enabled,
+    modalOpen: activeModal !== null,
+    helpOpen: activeModal?.type === 'help',
+    selectedRackId,
+    rackIds: workspace.racks.map((rack) => rack.id),
+    onRotate: (deltaDeg) => {
+      if (selectedRackId) handleRotateRack(selectedRackId, deltaDeg);
+    },
+    onSelectRack: (rackId) => setSelectedRackId(rackId),
+    onEditSelected: () => {
+      if (selectedRackId) setActiveModal({ type: 'editRack', rackId: selectedRackId });
+    },
+    onDuplicateSelected: () => {
+      if (selectedRackId) handleDuplicateRack(selectedRackId);
+    },
+    onView: (preset) => viewportRef.current?.setCamera(preset),
+    onToggleAnnotations: handleToggleAnnotationsShortcut,
+    onZoom: (distanceFactor) => viewportRef.current?.zoom(distanceFactor),
+    onToggleGas: handleToggleGas,
+    onAirflow: (mode) => handleToggleAirflow(mode),
+    onToggleHelp: handleOpenHelp,
+  });
 
   const activeTool: ActiveToolId =
-    activeModal === null || activeModal.type === 'editRack'
+    activeModal === null || activeModal.type === 'editRack' || activeModal.type === 'help'
       ? null
       : activeModal.type === 'simulator'
         ? activeModal.tab
@@ -605,6 +633,7 @@ export function App() {
         }
         onStopAirflow={() => setAirflowMode('idle')}
         onOpenSimulator={() => setActiveModal({ type: 'simulator', tab: 'fantest' })}
+        onOpenHelp={handleOpenHelp}
         onRackClick={(rackId) => {
           setSelectedRackId(rackId);
           setActiveModal({ type: 'editRack', rackId });
@@ -750,6 +779,11 @@ export function App() {
         onResetWorkspace={handleResetDefault}
         onImportWorkspace={handleImportWorkspace}
         onCopied={handleCopied}
+      />
+
+      <KeyboardHelpModal
+        open={activeModal?.type === 'help'}
+        onClose={() => setActiveModal(null)}
       />
 
       {/* Notificación flotante (toast) */}

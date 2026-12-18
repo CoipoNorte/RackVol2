@@ -1,0 +1,107 @@
+import React from 'react';
+import { Keyboard } from 'lucide-react';
+import {
+  isShortcutActive,
+  SHORTCUT_GROUP_LABELS,
+  SHORTCUTS,
+  ShortcutGroup,
+} from '../../utils/shortcuts';
+import { cn } from '../../utils/cn';
+import { Modal } from '../Modal';
+
+interface KeyboardHelpModalProps {
+  open: boolean;
+  onClose: () => void;
+}
+
+const GROUPS: ShortcutGroup[] = [
+  'racks',
+  'posicionamiento',
+  'vista',
+  'simulacion',
+  'ayuda',
+];
+
+export const KeyboardHelpModal: React.FC<KeyboardHelpModalProps> = ({ open, onClose }) => (
+  <Modal
+    open={open}
+    onClose={onClose}
+    title="Ayuda de teclado"
+    subtitle="Atajos rápidos de RackVol · pulsa ? o F1 para abrir o cerrar esta ayuda"
+    icon={<Keyboard className="w-4.5 h-4.5 text-indigo-600 dark:text-indigo-400" />}
+    accentClass="bg-gradient-to-r from-indigo-600 via-sky-500 to-emerald-500"
+    maxWidthClass="max-w-2xl"
+    footer={
+      <div className="flex items-center justify-between gap-2 w-full">
+        <span className="text-[10.5px] text-slate-500 dark:text-slate-400 leading-snug">
+          R / Shift+R solo actúan sobre un rack seleccionado. Los atajos se desactivan mientras escribes en un campo o hay una ventana abierta.
+        </span>
+        <button
+          type="button"
+          onClick={onClose}
+          className="px-4 py-1.5 rounded-lg text-xs font-semibold text-white bg-slate-900 dark:bg-sky-500 dark:text-slate-950 hover:bg-slate-800 dark:hover:bg-sky-400 shrink-0"
+        >
+          Cerrar
+        </button>
+      </div>
+    }
+  >
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+      {GROUPS.map((group) => {
+        const items = SHORTCUTS.filter((s) => s.group === group);
+        if (items.length === 0) return null;
+        return (
+          <div
+            key={group}
+            className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-1.5"
+          >
+            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              {SHORTCUT_GROUP_LABELS[group]}
+            </div>
+            <div className="space-y-1.5">
+              {items.map((shortcut) => {
+                const active = isShortcutActive(shortcut.id);
+                return (
+                  <div key={shortcut.id} className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span
+                          className={cn(
+                            'text-[11px] font-semibold',
+                            active
+                              ? 'text-slate-800 dark:text-slate-100'
+                              : 'text-slate-500 dark:text-slate-400'
+                          )}
+                        >
+                          {shortcut.label}
+                        </span>
+                        {!active && (
+                          <span className="px-1.5 py-0.2 rounded-full text-[8.5px] font-bold uppercase tracking-wide bg-slate-200/80 text-slate-600 dark:bg-slate-700 dark:text-slate-300">
+                            Próximamente
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug">
+                        {shortcut.description}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {shortcut.keys.map((key) => (
+                        <kbd
+                          key={key}
+                          className="px-1.5 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 font-mono text-[10px] font-bold text-slate-700 dark:text-slate-200 shadow-[0_1px_0_rgba(15,23,42,0.08)] whitespace-nowrap"
+                        >
+                          {key}
+                        </kbd>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  </Modal>
+);

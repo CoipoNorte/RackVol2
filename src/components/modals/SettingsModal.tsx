@@ -453,9 +453,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 Atajos de teclado
               </h3>
               <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
-                Catálogo de teclas de RackVol. Los atajos marcados como <span className="font-semibold text-emerald-700 dark:text-emerald-400">Activos</span> ya funcionan; el resto se habilitará en el Segmento 2 (teclado) y 3 (posicionamiento).
+                Catálogo de teclas de RackVol. Los atajos marcados como <span className="font-semibold text-emerald-700 dark:text-emerald-400">Activos</span> ya funcionan; el resto se habilitará en el Segmento 3 (posicionamiento). R / Shift+R solo actúan sobre un rack seleccionado.
               </p>
             </div>
+            <label className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 cursor-pointer">
+              <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                Activar atajos globales de teclado
+                <span className="block text-[10px] font-normal text-slate-500 dark:text-slate-400">
+                  Se ignoran al escribir en campos o cuando hay un modal abierto (salvo ? / F1 para la ayuda).
+                </span>
+              </span>
+              <input
+                type="checkbox"
+                checked={preferences.keyboard.enabled}
+                onChange={(e) =>
+                  onChangePreferences({
+                    ...preferences,
+                    keyboard: { ...preferences.keyboard, enabled: e.target.checked },
+                  })
+                }
+                className="w-4 h-4 accent-sky-600 rounded shrink-0"
+                aria-label="Activar atajos globales de teclado"
+              />
+            </label>
             <div className="space-y-2.5 max-h-[46vh] overflow-y-auto rv-scroll pr-0.5">
               {SHORTCUT_GROUPS.map((group) => {
                 const items = SHORTCUTS.filter((s) => s.group === group);
