@@ -31,6 +31,7 @@ Esta carpeta concentra la referencia técnica completa de **RackVol** para retom
 | [`ESCENA_3D_Y_LAYOUT.md`](./ESCENA_3D_Y_LAYOUT.md) | Coordenadas Three.js, texturas procedurales, shaders, puerta *Fan Test* y 10 layouts SAT. | Al modificar el visor 3D, animaciones o algoritmos de ordenamiento. |
 | [`DATOS_Y_PERSISTENCIA.md`](./DATOS_Y_PERSISTENCIA.md) | Esquema `WorkspaceState` v2, `IndexedDB`, `localStorage`, sanitización y JSON/CSV/TSV. | Al añadir/cambiar campos persistentes o formatos de import/export. |
 | [`GUIA_CLAUDE.md`](./GUIA_CLAUDE.md) | Reglas de producto, invariantes, deuda técnica conocida, recetas y roadmap. | Antes de implementar cualquier cambio o nueva funcionalidad. |
+| [`PLAN_EVOLUCION.md`](./PLAN_EVOLUCION.md) | Checklist maestro por segmentos: recinto avanzado (cielo/piso falso, ventanas, fugas, HVAC, PRV), teclado, ayudas de posicionamiento y Configuración. | Al planificar y ejecutar la evolución del producto. |
 
 ---
 
