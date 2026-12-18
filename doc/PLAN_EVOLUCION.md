@@ -1,6 +1,6 @@
 # Plan de evolución — Recinto avanzado, teclado, ayudas de posicionamiento y Configuración
 
-**Estado:** checklist maestro · **Creado:** 2026-12-18
+**Estado:** checklist maestro (S0–S1 completados y desplegados) · **Creado:** 2026-12-18
 **Política de cierre:** cada segmento se implementa, se verifica con `npx tsc --noEmit` + `npm run build` y se publica con `./deploy.sh "mensaje"` (push forzado a `main` + despliegue forzado a `gh-pages`). No hay pruebas locales del usuario.
 
 Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` completado y desplegado.
@@ -29,24 +29,24 @@ Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` completado y desplegado.
 
 ## Segmento 0 — Base de modelo, persistencia y contratos
 
-- [ ] Definir en `src/types/rackvol.ts`:
-  - [ ] `RoomFeaturesConfig` (cielo falso, piso falso, ventanas, fugas, climatización, PRV) y `createDefaultRoomFeatures()`.
-  - [ ] Ampliar `AppPreferences` con `dockMetrics` (visibilidad de las 12 métricas), `help` (tooltips/indicadores/ayuda inicial), `keyboard` (activación y futuros bindings) y `placement` (snap, paso, guías, HUD de coordenadas).
-  - [ ] IDs tipados de métricas del dock y enums de elementos del recinto.
-- [ ] Añadir `features: RoomFeaturesConfig` a `WorkspaceState`; subir versión a 3 y documentar migración desde v2 (rellenar defaults sin perder sala/racks/fanTest).
-- [ ] Extender `sanitizeWorkspace()` en `src/db/rackvolDb.ts` para todos los campos nuevos (rangos, arrays limitados, IDs válidos, compatibilidad con JSON antiguos).
-- [ ] Crear `src/utils/roomFeatures.ts` con validaciones/geometría/agregados puros (plenums, ocupación, totales de fugas, área PRV instalada) y `src/utils/shortcuts.ts` con el catálogo de acciones/atajos por defecto.
-- [ ] Añadir pruebas ad hoc de lógica pura (esbuild + node) para sanitización y agregados.
-- [ ] `./deploy.sh` del segmento. **Criterio:** la app existente funciona igual; JSON viejos importan sin errores.
+- [x] Definir en `src/types/rackvol.ts`:
+  - [x] `RoomFeaturesConfig` (cielo falso, piso falso, ventanas, fugas, climatización, PRV) y `createDefaultRoomFeatures()`.
+  - [x] Ampliar `AppPreferences` con `dockMetrics` (visibilidad de las 12 métricas), `help` (tooltips/indicadores/ayuda inicial), `keyboard` (activación y futuros bindings) y `placement` (snap, paso, guías, HUD de coordenadas).
+  - [x] IDs tipados de métricas del dock y enums de elementos del recinto.
+- [x] Añadir `features: RoomFeaturesConfig` a `WorkspaceState`; subir versión a 3 y documentar migración desde v2 (rellenar defaults sin perder sala/racks/fanTest).
+- [x] Extender `sanitizeWorkspace()` en `src/db/rackvolDb.ts` para todos los campos nuevos (rangos, arrays limitados, IDs válidos, compatibilidad con JSON antiguos).
+- [x] Crear `src/utils/roomFeatures.ts` con validaciones/geometría/agregados puros (plenums, ocupación, totales de fugas, área PRV instalada) y `src/utils/shortcuts.ts` con el catálogo de acciones/atajos por defecto.
+- [x] Añadir pruebas ad hoc de lógica pura (esbuild + node) para sanitización y agregados.
+- [x] `./deploy.sh` del segmento. **Criterio:** la app existente funciona igual; JSON viejos importan sin errores.
 
 ## Segmento 1 — Panel inferior configurable + estructura de Configuración
 
-- [ ] Reorganizar `SettingsModal.tsx` en secciones/pestañas: **Apariencia**, **Panel inferior**, **Ayuda**, **Teclado**, **Datos y respaldo** (shell navegable, responsive y accesible).
-- [ ] En **Panel inferior**: toggles para las 12 métricas (`Vol. neto`, `Vol. bruto`, `Área`, `Racks`, `H. protegida`, `Rack máx.`, `Elevación`, `T. actual`, `T. mediana`, `H. actual`, `H. mediana`, `HT est.`) + botón "Restablecer visibles".
-- [ ] `TelemetryDock.tsx`: renderizar solo métricas activas en vista normal y en carrusel de pantallas bajas; respetar estado colapsado y copiado; estado vacío con enlace a Configuración.
-- [ ] Persistir `dockMetrics` en IndexedDB y respaldo JSON; import/export compatible.
-- [ ] Aplicar también en `metric` derivados del HUD si aplica (mínimo: no romper layout móvil `280×653` / `390×844`).
-- [ ] `./deploy.sh` del segmento. **Criterio:** ocultar/mostrar métricas funciona y persiste tras recargar; los reportes siguen completos.
+- [x] Reorganizar `SettingsModal.tsx` en secciones/pestañas: **Apariencia**, **Panel inferior**, **Ayuda**, **Teclado**, **Datos y respaldo** (shell navegable, responsive y accesible).
+- [x] En **Panel inferior**: toggles para las 12 métricas (`Vol. neto`, `Vol. bruto`, `Área`, `Racks`, `H. protegida`, `Rack máx.`, `Elevación`, `T. actual`, `T. mediana`, `H. actual`, `H. mediana`, `HT est.`) + botón "Restablecer visibles".
+- [x] `TelemetryDock.tsx`: renderizar solo métricas activas en vista normal y en carrusel de pantallas bajas; respetar estado colapsado y copiado; estado vacío con enlace a Configuración.
+- [x] Persistir `dockMetrics` en IndexedDB y respaldo JSON; import/export compatible.
+- [x] Aplicar también en `metric` derivados del HUD si aplica (mínimo: no romper layout móvil `280×653` / `390×844`).
+- [x] `./deploy.sh` del segmento. **Criterio:** ocultar/mostrar métricas funciona y persiste tras recargar; los reportes siguen completos.
 
 ## Segmento 2 — Teclado global y ayuda de atajos
 

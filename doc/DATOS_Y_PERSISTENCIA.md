@@ -11,24 +11,46 @@
 
 ---
 
-## 2. Esquema `WorkspaceState` (`version: 2`)
+## 2. Esquema `WorkspaceState` (`version: 3`)
 
 ```ts
 interface WorkspaceState {
-  version: number;               // 2
+  version: number;               // 3 (WORKSPACE_VERSION)
   room: RoomConfig;              // name, width, length, height, protectedHeight (m)
   environment: EnvironmentConfig;// elevationMsnm, humidityMedian/Current, tempMedian/Current
   door: DoorConfig;              // wall, offset, width, height, fanActive
+  features: RoomFeaturesConfig;  // falseCeiling, raisedFloor, windows, leaks, hvacUnits, prvs
   racks: RackItem[];             // id, label, width, depth, height, x, z, rotation
   lastRackTemplate: RackDimensions;
   lastCreatedRackId: string | null;
   nextRackNumber: number;
   gasAgent: GasAgent;            // uno de los 10 IDs en GAS_AGENTS
-  preferences: AppPreferences;   // theme, showGrid, showAnnotations, showNozzles, glassOpacityScale, dockCollapsed
+  preferences: AppPreferences;   // tema, capas, dockMetrics, help, keyboard, placement
   fanTest: FanTestConfig;
   updatedAt: string;             // ISO timestamp
 }
 ```
+
+### Migración v2 → v3
+- `sanitizeWorkspace()` completa los campos ausentes con `createDefaultRoomFeatures()` y `createDefaultPreferences()`, por lo que los respaldos `.json` y datos de IndexedDB de la versión 2 se cargan sin perder sala, racks, puerta, gas, preferencias existentes ni `fanTest`.
+- Restricciones de arrays: hasta `24` ventanas, `48` fugas, `16` equipos HVAC y `12` PRV (`ROOM_FEATURE_LIMITS` en `src/types/rackvol.ts`); los IDs duplicados se renombran automáticamente.
+
+### `RoomFeaturesConfig` (v3)
+- `falseCeiling`: `{ enabled, height, includePlenumVolume }` — cara inferior sobre piso terminado.
+- `raisedFloor`: `{ enabled, plenumHeight, includePlenumVolume }`.
+- `windows[]`: `{ id, label, wall, offset, width, height, sillHeight }`.
+- `leaks[]`: `{ id, label, surface: 'wall'|'ceiling'|'floor', wall, offset, height, areaCm2, side: 'lower'|'upper' }`.
+- `hvacUnits[]`: `{ id, label, kind, width, depth, height, x, z, rotation, mount, subtractVolume }`.
+- `prvs[]`: `{ id, label, mount: 'wall'|'ceiling', wall, offset, height, areaCm2, count, openPressurePa }`.
+- Agregados derivados en `src/utils/roomFeatures.ts` (`computeRoomFeatureSummary`): alturas de piso/cielo, volúmenes de plenums, área de ventanas, totales de fugas y fracción inferior propuesta, volumen HVAC y área PRV instalada.
+
+### `AppPreferences` (v3)
+- Capas: `showAnnotations`, `showGrid`, `showNozzles`, `glassOpacityScale`, `showFalseCeiling`, `showRaisedFloor`, `showWindows`, `showLeaks`, `showHvac`, `showPrv` (las seis últimas reservadas para los segmentos de Recinto).
+- `dockMetrics`: `Record<DockMetricId, boolean>` con las 12 métricas del panel inferior; por defecto todas visibles. Si todas están ocultas, el dock muestra un aviso con acceso a Configuración.
+- `help`: `{ showTooltips, showShortcutHints, showWelcomeHelp }`.
+- `keyboard`: `{ enabled, bindings }` (`bindings` acotado a 48 entradas; se descartan claves peligrosas como `__proto__`).
+- `placement`: `{ snapEnabled, snapStepM (0.01..1), showGuides, showCoordsHud }`.
+- `dockCollapsed` sigue persistiendo el estado del panel.
 
 ### `FanTestConfig`
 | Campo | Rango saneado (`rackvolDb.ts`) | Default | Notas |

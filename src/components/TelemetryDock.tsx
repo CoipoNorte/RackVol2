@@ -6,7 +6,7 @@ import {
   Pencil,
 } from 'lucide-react';
 import { useMediaQuery } from '../hooks/useMediaQuery';
-import { EnvironmentConfig, RoomConfig, RoomMetrics } from '../types/rackvol';
+import { DockMetricId, EnvironmentConfig, RoomConfig, RoomMetrics } from '../types/rackvol';
 import { fmtNum } from '../utils/calculations';
 import { cn } from '../utils/cn';
 import { FanTestResults } from '../utils/physics';
@@ -19,14 +19,17 @@ interface TelemetryDockProps {
   fanTestResults: FanTestResults;
   rackCount: number;
   collapsed: boolean;
+  dockMetrics: Record<DockMetricId, boolean>;
   onCollapsedChange: (collapsed: boolean) => void;
   onCopied: (label: string, value: string) => void;
   onOpenRoom: () => void;
   onOpenEnvironment: () => void;
   onOpenSimulator: () => void;
+  onOpenSettings: () => void;
 }
 
 interface MetricCellProps {
+  id: DockMetricId;
   label: string;
   value: string;
   unit: string;
@@ -170,11 +173,13 @@ export const TelemetryDock: React.FC<TelemetryDockProps> = ({
   fanTestResults,
   rackCount,
   collapsed,
+  dockMetrics,
   onCollapsedChange,
   onCopied,
   onOpenRoom,
   onOpenEnvironment,
   onOpenSimulator,
+  onOpenSettings,
 }) => {
   const contentRef = useRef<HTMLDivElement | null>(null);
   const [measuredHeight, setMeasuredHeight] = useState<number>(260);
@@ -286,6 +291,7 @@ export const TelemetryDock: React.FC<TelemetryDockProps> = ({
 
   const volumeCells: MetricCellProps[] = [
     {
+      id: 'netVolume',
       label: 'Vol. neto',
       value: fmtNum(metrics.netVolume),
       unit: 'm³',
@@ -298,6 +304,7 @@ export const TelemetryDock: React.FC<TelemetryDockProps> = ({
       onCopied,
     },
     {
+      id: 'grossVolume',
       label: 'Vol. bruto',
       value: fmtNum(metrics.grossVolume),
       unit: 'm³',
@@ -308,6 +315,7 @@ export const TelemetryDock: React.FC<TelemetryDockProps> = ({
       onCopied,
     },
     {
+      id: 'floorArea',
       label: 'Área',
       value: fmtNum(metrics.floorArea),
       unit: 'm²',
@@ -318,6 +326,7 @@ export const TelemetryDock: React.FC<TelemetryDockProps> = ({
       onCopied,
     },
     {
+      id: 'racks',
       label: `Racks (${rackCount})`,
       value: fmtNum(metrics.racksVolume),
       unit: 'm³',
@@ -328,6 +337,7 @@ export const TelemetryDock: React.FC<TelemetryDockProps> = ({
       onCopied,
     },
     {
+      id: 'protectedHeight',
       label: 'H. protegida',
       value: fmtNum(room.protectedHeight),
       unit: 'm',
@@ -340,6 +350,7 @@ export const TelemetryDock: React.FC<TelemetryDockProps> = ({
       onCopied,
     },
     {
+      id: 'tallestRack',
       label: 'Rack máx.',
       value: tallestVal,
       unit: 'm',
@@ -364,6 +375,7 @@ export const TelemetryDock: React.FC<TelemetryDockProps> = ({
 
   const envCells: MetricCellProps[] = [
     {
+      id: 'elevation',
       label: 'Elevación',
       value: fmtNum(environment.elevationMsnm, 0),
       unit: 'msnm',
@@ -374,6 +386,7 @@ export const TelemetryDock: React.FC<TelemetryDockProps> = ({
       onCopied,
     },
     {
+      id: 'tempCurrent',
       label: 'T. actual',
       value: fmtNum(environment.tempCurrent, 1),
       unit: '°C',
@@ -384,6 +397,7 @@ export const TelemetryDock: React.FC<TelemetryDockProps> = ({
       onCopied,
     },
     {
+      id: 'tempMedian',
       label: 'T. mediana',
       value: fmtNum(environment.tempMedian, 1),
       unit: '°C',
@@ -394,6 +408,7 @@ export const TelemetryDock: React.FC<TelemetryDockProps> = ({
       onCopied,
     },
     {
+      id: 'humidityCurrent',
       label: 'H. actual',
       value: fmtNum(environment.humidityCurrent, 0),
       unit: '%',
@@ -404,6 +419,7 @@ export const TelemetryDock: React.FC<TelemetryDockProps> = ({
       onCopied,
     },
     {
+      id: 'humidityMedian',
       label: 'H. mediana',
       value: fmtNum(environment.humidityMedian, 0),
       unit: '%',
@@ -414,6 +430,7 @@ export const TelemetryDock: React.FC<TelemetryDockProps> = ({
       onCopied,
     },
     {
+      id: 'holdTime',
       label: 'HT est.',
       value: holdTimeText,
       unit: 'min',
@@ -435,6 +452,26 @@ export const TelemetryDock: React.FC<TelemetryDockProps> = ({
       onCopied,
     },
   ];
+
+  const visibleVolumeCells = volumeCells.filter((cell) => dockMetrics[cell.id]);
+  const visibleEnvCells = envCells.filter((cell) => dockMetrics[cell.id]);
+  const visibleCells = [...visibleVolumeCells, ...visibleEnvCells];
+  const noVisibleMetrics = visibleCells.length === 0;
+
+  const emptyState = (
+    <div className="flex flex-col sm:flex-row items-center justify-center gap-1.5 sm:gap-3 py-2 text-center">
+      <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+        No hay métricas visibles en el panel inferior.
+      </span>
+      <button
+        type="button"
+        onClick={onOpenSettings}
+        className="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-white bg-slate-900 dark:bg-sky-500 dark:text-slate-950 hover:bg-slate-800 dark:hover:bg-sky-400 transition-colors"
+      >
+        Abrir Configuración
+      </button>
+    </div>
+  );
 
   const isDragging = dragHeight !== null;
   const effectiveMaxH = isDragging ? dragHeight : collapsed ? 0 : measuredHeight + 16;
@@ -559,22 +596,34 @@ export const TelemetryDock: React.FC<TelemetryDockProps> = ({
       >
         <div ref={contentRef} className="px-2 sm:px-3 pt-1.5 pb-2">
           {/* Modo pantallas bajas (móvil apaisado / ventanas cortas): chips en un solo renglón desplazable */}
-          {isShort && (
-            <div
-              className="flex items-center gap-1.5 overflow-x-auto rv-no-scrollbar pb-0.5 -mx-0.5 px-0.5"
-              aria-label="Métricas principales en carrusel horizontal"
-            >
-              {[...volumeCells, ...envCells].map((cell) => (
-                <MetricChip key={cell.label} {...cell} />
-              ))}
-            </div>
-          )}
+          {isShort &&
+            (noVisibleMetrics ? (
+              emptyState
+            ) : (
+              <div
+                className="flex items-center gap-1.5 overflow-x-auto rv-no-scrollbar pb-0.5 -mx-0.5 px-0.5"
+                aria-label="Métricas principales en carrusel horizontal"
+              >
+                {visibleCells.map((cell) => (
+                  <MetricChip key={cell.id} {...cell} />
+                ))}
+              </div>
+            ))}
 
           {/* Vista escritorio / tablet: dos paneles inferiores diferenciados */}
           {!isShort && (
           <>
-          <div className="hidden md:grid md:grid-cols-2 gap-2.5 max-w-[1680px] mx-auto">
+          <div
+            className={cn(
+              'hidden md:grid gap-2.5 max-w-[1680px] mx-auto',
+              visibleVolumeCells.length > 0 && visibleEnvCells.length > 0
+                ? 'md:grid-cols-2'
+                : 'md:grid-cols-1'
+            )}
+          >
+            {noVisibleMetrics && <div className="md:col-span-2">{emptyState}</div>}
             {/* Panel 1: Volumen y Geometría del Terrario */}
+            {visibleVolumeCells.length > 0 && (
             <div className="flex flex-col gap-1 min-w-0">
               <div className="flex items-center justify-between gap-2 px-0.5 h-6">
                 <button
@@ -611,13 +660,15 @@ export const TelemetryDock: React.FC<TelemetryDockProps> = ({
                 </div>
               </div>
               <div className="grid grid-cols-3 2xl:grid-cols-6 gap-1.5">
-                {volumeCells.map((cell) => (
-                  <MetricCell key={cell.label} {...cell} />
+                {visibleVolumeCells.map((cell) => (
+                  <MetricCell key={cell.id} {...cell} />
                 ))}
               </div>
             </div>
+            )}
 
             {/* Panel 2: Parámetros Ambientales y Fan Test */}
+            {visibleEnvCells.length > 0 && (
             <div className="flex flex-col gap-1 min-w-0">
               <div className="flex items-center justify-between gap-2 px-0.5 h-6">
                 <button
@@ -638,14 +689,15 @@ export const TelemetryDock: React.FC<TelemetryDockProps> = ({
                 </button>
               </div>
               <div className="grid grid-cols-3 2xl:grid-cols-6 gap-1.5">
-                {envCells.map((cell) => (
-                  <MetricCell key={cell.label} {...cell} />
+                {visibleEnvCells.map((cell) => (
+                  <MetricCell key={cell.id} {...cell} />
                 ))}
               </div>
             </div>
+            )}
           </div>
 
-          {/* Vista móvil vertical: franja de dimensiones + cuadrícula 3×4 siempre legible */}
+          {/* Vista móvil vertical: franja de dimensiones + cuadrícula siempre legible */}
           <div className="flex md:hidden flex-col gap-1">
             <div className="flex items-center justify-between gap-1 px-0.5 min-w-0">
               <button
@@ -684,11 +736,22 @@ export const TelemetryDock: React.FC<TelemetryDockProps> = ({
                 />
               </div>
             </div>
-            <div className="grid grid-cols-3 gap-1 max-[355px]:grid-cols-2">
-              {[...volumeCells, ...envCells].map((cell) => (
-                <MetricCell key={cell.label} {...cell} />
-              ))}
-            </div>
+            {noVisibleMetrics ? (
+              emptyState
+            ) : (
+              <div
+                className={cn(
+                  'grid gap-1',
+                  visibleCells.length === 1
+                    ? 'grid-cols-1'
+                    : 'grid-cols-3 max-[355px]:grid-cols-2'
+                )}
+              >
+                {visibleCells.map((cell) => (
+                  <MetricCell key={cell.id} {...cell} />
+                ))}
+              </div>
+            )}
           </div>
           </>
           )}

@@ -632,6 +632,7 @@ export function App() {
         fanTestResults={fanTestResults}
         rackCount={workspace.racks.length}
         collapsed={workspace.preferences.dockCollapsed}
+        dockMetrics={workspace.preferences.dockMetrics}
         onCollapsedChange={(dockCollapsed) =>
           handleChangePreferences({ ...workspace.preferences, dockCollapsed })
         }
@@ -639,6 +640,7 @@ export function App() {
         onOpenRoom={() => setActiveModal({ type: 'room', tab: 'room' })}
         onOpenEnvironment={() => setActiveModal({ type: 'room', tab: 'env' })}
         onOpenSimulator={() => setActiveModal({ type: 'simulator', tab: 'fantest' })}
+        onOpenSettings={() => setActiveModal({ type: 'settings' })}
       />
 
       {/* Ventanas modales */}

@@ -1,21 +1,33 @@
 import {
+  AppPreferences,
   createDefaultFanTest,
   createDefaultPreferences,
+  createDefaultRoomFeatures,
   createDefaultWorkspace,
   CylinderSpecId,
   DEFAULT_RACK_TEMPLATE,
+  DockMetricId,
   FanTestDirection,
   FanTestReading,
   GAS_AGENTS,
   GasAgent,
   HoldModel,
+  HvacMount,
+  HvacUnitKind,
   IntegrityStandard,
   LeakProfile,
+  LeakSide,
+  LeakSurface,
+  PrvMount,
   RACK_LIMITS,
   RackItem,
+  ROOM_FEATURE_LIMITS,
   ROOM_LIMITS,
+  RoomConfig,
+  RoomFeaturesConfig,
   ThemeMode,
   WallSide,
+  WORKSPACE_VERSION,
   WorkspaceState,
 } from '../types/rackvol';
 import { clampDoorToRoom, normalizeAngle } from '../utils/rackLayout';
@@ -42,6 +54,247 @@ const VALID_CYLS: CylinderSpecId[] = ['80L-200', '80L-300', '140L-300'];
 const VALID_INTEGRITY_STANDARDS: IntegrityStandard[] = ['nfpa2001', 'iso14520'];
 const VALID_HOLD_MODELS: HoldModel[] = ['sharp', 'wide', 'continuous'];
 const VALID_FAN_DIRECTIONS: FanTestDirection[] = ['pressurize', 'depressurize'];
+const VALID_HVAC_KINDS: HvacUnitKind[] = ['split', 'cassette', 'precision', 'in-row', 'other'];
+const VALID_HVAC_MOUNTS: HvacMount[] = ['floor', 'ceiling', 'wall'];
+const VALID_LEAK_SURFACES: LeakSurface[] = ['wall', 'ceiling', 'floor'];
+const VALID_LEAK_SIDES: LeakSide[] = ['lower', 'upper'];
+const VALID_PRV_MOUNTS: PrvMount[] = ['wall', 'ceiling'];
+
+function boolOr(value: unknown, fallback: boolean): boolean {
+  return typeof value === 'boolean' ? value : fallback;
+}
+
+function uniqueId(base: string, used: Set<string>): string {
+  let candidate = base.slice(0, 64);
+  let n = 2;
+  while (used.has(candidate)) {
+    candidate = `${base.slice(0, 58)}-${n}`;
+    n += 1;
+  }
+  used.add(candidate);
+  return candidate;
+}
+
+function sanitizeRoomFeatures(
+  raw: unknown,
+  room: RoomConfig,
+  def: RoomFeaturesConfig
+): RoomFeaturesConfig {
+  const f = (raw && typeof raw === 'object' ? raw : {}) as Partial<RoomFeaturesConfig>;
+  const wallLength = (wall: WallSide) =>
+    wall === 'north' || wall === 'south' ? room.width : room.length;
+  const wallHalf = (wall: WallSide) => Math.max(0, wallLength(wall) / 2);
+
+  const fcRaw = (f.falseCeiling && typeof f.falseCeiling === 'object'
+    ? f.falseCeiling
+    : {}) as Partial<RoomFeaturesConfig['falseCeiling']>;
+  const ceilingMin = Math.min(ROOM_FEATURE_LIMITS.falseCeiling.minHeight, room.height);
+  const falseCeiling = {
+    enabled: boolOr(fcRaw.enabled, def.falseCeiling.enabled),
+    height: clampNum(fcRaw.height, ceilingMin, room.height, def.falseCeiling.height),
+    includePlenumVolume: boolOr(
+      fcRaw.includePlenumVolume,
+      def.falseCeiling.includePlenumVolume
+    ),
+  };
+
+  const rfRaw = (f.raisedFloor && typeof f.raisedFloor === 'object'
+    ? f.raisedFloor
+    : {}) as Partial<RoomFeaturesConfig['raisedFloor']>;
+  const maxPlenum = Math.min(
+    ROOM_FEATURE_LIMITS.raisedFloor.maxPlenum,
+    Math.max(ROOM_FEATURE_LIMITS.raisedFloor.minPlenum, room.height - 0.5)
+  );
+  const raisedFloor = {
+    enabled: boolOr(rfRaw.enabled, def.raisedFloor.enabled),
+    plenumHeight: clampNum(
+      rfRaw.plenumHeight,
+      ROOM_FEATURE_LIMITS.raisedFloor.minPlenum,
+      maxPlenum,
+      def.raisedFloor.plenumHeight
+    ),
+    includePlenumVolume: boolOr(
+      rfRaw.includePlenumVolume,
+      def.raisedFloor.includePlenumVolume
+    ),
+  };
+
+  const windowUsed = new Set<string>();
+  const rawWindows: unknown[] = Array.isArray(f.windows) ? (f.windows as unknown[]) : [];
+  const windows = rawWindows
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .slice(0, ROOM_FEATURE_LIMITS.windows.maxItems)
+    .map((item, idx) => {
+      const wall: WallSide = VALID_WALLS.includes(item.wall as WallSide)
+        ? (item.wall as WallSide)
+        : 'north';
+      const maxWidth = Math.min(
+        ROOM_FEATURE_LIMITS.windows.maxWidth,
+        Math.max(ROOM_FEATURE_LIMITS.windows.minWidth, wallLength(wall) - 0.1)
+      );
+      const width = clampNum(
+        item.width,
+        ROOM_FEATURE_LIMITS.windows.minWidth,
+        maxWidth,
+        Math.min(0.8, maxWidth)
+      );
+      const maxHeight = Math.min(
+        ROOM_FEATURE_LIMITS.windows.maxHeight,
+        Math.max(ROOM_FEATURE_LIMITS.windows.minHeight, room.height - 0.1)
+      );
+      const height = clampNum(
+        item.height,
+        ROOM_FEATURE_LIMITS.windows.minHeight,
+        maxHeight,
+        Math.min(1.2, maxHeight)
+      );
+      const maxSill = Math.max(0, room.height - height);
+      const sillHeight = clampNum(item.sillHeight, 0, maxSill, Math.min(0.9, maxSill));
+      const offMax = Math.max(0, wallHalf(wall) - 0.05);
+      const offset = clampNum(item.offset, -offMax, offMax, 0);
+      const rawId = typeof item.id === 'string' ? item.id.trim() : '';
+      return {
+        id: uniqueId(rawId || `win-${idx + 1}`, windowUsed),
+        label:
+          typeof item.label === 'string' && item.label.trim()
+            ? item.label.trim().slice(0, 32)
+            : `Ventana ${idx + 1}`,
+        wall,
+        offset,
+        width,
+        height,
+        sillHeight,
+      };
+    });
+
+  const leakUsed = new Set<string>();
+  const rawLeaks: unknown[] = Array.isArray(f.leaks) ? (f.leaks as unknown[]) : [];
+  const leaks = rawLeaks
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .slice(0, ROOM_FEATURE_LIMITS.leaks.maxItems)
+    .map((item, idx) => {
+      const surface: LeakSurface = VALID_LEAK_SURFACES.includes(item.surface as LeakSurface)
+        ? (item.surface as LeakSurface)
+        : 'wall';
+      const wall: WallSide | null =
+        surface === 'wall'
+          ? VALID_WALLS.includes(item.wall as WallSide)
+            ? (item.wall as WallSide)
+            : 'north'
+          : null;
+      const offMax = wall ? Math.max(0, wallHalf(wall) - 0.05) : 0;
+      const offset = clampNum(item.offset, -offMax, offMax, 0);
+      const height = clampNum(item.height, 0, room.height, Math.min(0.3, room.height));
+      const side: LeakSide = VALID_LEAK_SIDES.includes(item.side as LeakSide)
+        ? (item.side as LeakSide)
+        : 'lower';
+      const rawId = typeof item.id === 'string' ? item.id.trim() : '';
+      return {
+        id: uniqueId(rawId || `leak-${idx + 1}`, leakUsed),
+        label:
+          typeof item.label === 'string' && item.label.trim()
+            ? item.label.trim().slice(0, 32)
+            : `Fuga ${idx + 1}`,
+        surface,
+        wall,
+        offset,
+        height,
+        areaCm2: clampNum(
+          item.areaCm2,
+          ROOM_FEATURE_LIMITS.leaks.minAreaCm2,
+          ROOM_FEATURE_LIMITS.leaks.maxAreaCm2,
+          10
+        ),
+        side,
+      };
+    });
+
+  const hvacUsed = new Set<string>();
+  const rawHvac: unknown[] = Array.isArray(f.hvacUnits) ? (f.hvacUnits as unknown[]) : [];
+  const hvacUnits = rawHvac
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .slice(0, ROOM_FEATURE_LIMITS.hvac.maxItems)
+    .map((item, idx) => {
+      const kind: HvacUnitKind = VALID_HVAC_KINDS.includes(item.kind as HvacUnitKind)
+        ? (item.kind as HvacUnitKind)
+        : 'split';
+      const mount: HvacMount = VALID_HVAC_MOUNTS.includes(item.mount as HvacMount)
+        ? (item.mount as HvacMount)
+        : 'floor';
+      const maxW = Math.min(ROOM_FEATURE_LIMITS.hvac.maxDim, Math.max(ROOM_FEATURE_LIMITS.hvac.minDim, room.width));
+      const maxD = Math.min(ROOM_FEATURE_LIMITS.hvac.maxDim, Math.max(ROOM_FEATURE_LIMITS.hvac.minDim, room.length));
+      const maxH = Math.min(ROOM_FEATURE_LIMITS.hvac.maxDim, Math.max(ROOM_FEATURE_LIMITS.hvac.minDim, room.height));
+      const rawId = typeof item.id === 'string' ? item.id.trim() : '';
+      return {
+        id: uniqueId(rawId || `hvac-${idx + 1}`, hvacUsed),
+        label:
+          typeof item.label === 'string' && item.label.trim()
+            ? item.label.trim().slice(0, 32)
+            : `Clima ${idx + 1}`,
+        kind,
+        width: clampNum(item.width, ROOM_FEATURE_LIMITS.hvac.minDim, maxW, Math.min(0.9, maxW)),
+        depth: clampNum(item.depth, ROOM_FEATURE_LIMITS.hvac.minDim, maxD, Math.min(0.3, maxD)),
+        height: clampNum(item.height, ROOM_FEATURE_LIMITS.hvac.minDim, maxH, Math.min(0.3, maxH)),
+        x: clampNum(item.x, 0, room.width, room.width / 2),
+        z: clampNum(item.z, 0, room.length, room.length / 2),
+        rotation: normalizeAngle(clampNum(item.rotation, -3600, 3600, 0)),
+        mount,
+        subtractVolume: boolOr(item.subtractVolume, false),
+      };
+    });
+
+  const prvUsed = new Set<string>();
+  const rawPrvs: unknown[] = Array.isArray(f.prvs) ? (f.prvs as unknown[]) : [];
+  const prvs = rawPrvs
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .slice(0, ROOM_FEATURE_LIMITS.prvs.maxItems)
+    .map((item, idx) => {
+      const mount: PrvMount = VALID_PRV_MOUNTS.includes(item.mount as PrvMount)
+        ? (item.mount as PrvMount)
+        : 'wall';
+      const wall: WallSide | null =
+        mount === 'wall'
+          ? VALID_WALLS.includes(item.wall as WallSide)
+            ? (item.wall as WallSide)
+            : 'north'
+          : null;
+      const offMax = wall ? Math.max(0, wallHalf(wall) - 0.05) : 0;
+      const rawId = typeof item.id === 'string' ? item.id.trim() : '';
+      return {
+        id: uniqueId(rawId || `prv-${idx + 1}`, prvUsed),
+        label:
+          typeof item.label === 'string' && item.label.trim()
+            ? item.label.trim().slice(0, 32)
+            : `PRV ${idx + 1}`,
+        mount,
+        wall,
+        offset: clampNum(item.offset, -offMax, offMax, 0),
+        height: clampNum(item.height, 0, room.height, Math.min(2.2, room.height)),
+        areaCm2: clampNum(
+          item.areaCm2,
+          ROOM_FEATURE_LIMITS.prvs.minAreaCm2,
+          ROOM_FEATURE_LIMITS.prvs.maxAreaCm2,
+          100
+        ),
+        count: Math.round(
+          clampNum(
+            item.count,
+            ROOM_FEATURE_LIMITS.prvs.minUnits,
+            ROOM_FEATURE_LIMITS.prvs.maxUnits,
+            1
+          )
+        ),
+        openPressurePa: clampNum(
+          item.openPressurePa,
+          ROOM_FEATURE_LIMITS.prvs.minOpenPressurePa,
+          ROOM_FEATURE_LIMITS.prvs.maxOpenPressurePa,
+          500
+        ),
+      };
+    });
+
+  return { falseCeiling, raisedFloor, windows, leaks, hvacUnits, prvs };
+}
 
 export function sanitizeWorkspace(raw: unknown): WorkspaceState {
   const def = createDefaultWorkspace();
@@ -74,6 +327,8 @@ export function sanitizeWorkspace(raw: unknown): WorkspaceState {
     tempMedian: clampNum(e.tempMedian, -50, 70, def.environment.tempMedian),
     tempCurrent: clampNum(e.tempCurrent, -50, 70, def.environment.tempCurrent),
   };
+
+  const features = sanitizeRoomFeatures(obj.features, room, createDefaultRoomFeatures());
 
   const d = obj.door ?? def.door;
   const wall: WallSide = VALID_WALLS.includes(d.wall as WallSide) ? (d.wall as WallSide) : def.door.wall;
@@ -123,16 +378,77 @@ export function sanitizeWorkspace(raw: unknown): WorkspaceState {
   );
 
   const defPref = createDefaultPreferences();
-  const pRaw = obj.preferences ?? defPref;
-  const preferences = {
+  const pRaw = (obj.preferences && typeof obj.preferences === 'object'
+    ? obj.preferences
+    : {}) as Partial<AppPreferences>;
+  const rawDock = (pRaw.dockMetrics && typeof pRaw.dockMetrics === 'object'
+    ? pRaw.dockMetrics
+    : {}) as Partial<Record<DockMetricId, boolean>>;
+  const dockMetrics = { ...defPref.dockMetrics };
+  for (const key of Object.keys(defPref.dockMetrics) as DockMetricId[]) {
+    if (typeof rawDock[key] === 'boolean') dockMetrics[key] = rawDock[key] as boolean;
+  }
+
+  const helpRaw = (pRaw.help && typeof pRaw.help === 'object'
+    ? pRaw.help
+    : {}) as Partial<typeof defPref.help>;
+  const keyboardRaw = (pRaw.keyboard && typeof pRaw.keyboard === 'object'
+    ? pRaw.keyboard
+    : {}) as Partial<typeof defPref.keyboard>;
+  const placementRaw = (pRaw.placement && typeof pRaw.placement === 'object'
+    ? pRaw.placement
+    : {}) as Partial<typeof defPref.placement>;
+
+  const bindings: Record<string, string> = {};
+  if (
+    keyboardRaw.bindings &&
+    typeof keyboardRaw.bindings === 'object' &&
+    !Array.isArray(keyboardRaw.bindings)
+  ) {
+    let count = 0;
+    for (const [rawKey, rawVal] of Object.entries(
+      keyboardRaw.bindings as Record<string, unknown>
+    )) {
+      if (count >= 48) break;
+      const key = rawKey.trim().slice(0, 48);
+      if (!key || ['__proto__', 'constructor', 'prototype'].includes(key)) continue;
+      if (typeof rawVal !== 'string') continue;
+      const val = rawVal.trim().slice(0, 32);
+      if (!val) continue;
+      bindings[key] = val;
+      count += 1;
+    }
+  }
+
+  const preferences: AppPreferences = {
     theme: VALID_THEMES.includes(pRaw.theme as ThemeMode) ? (pRaw.theme as ThemeMode) : defPref.theme,
-    showGrid: typeof pRaw.showGrid === 'boolean' ? pRaw.showGrid : defPref.showGrid,
-    showAnnotations:
-      typeof pRaw.showAnnotations === 'boolean' ? pRaw.showAnnotations : defPref.showAnnotations,
-    showNozzles: typeof pRaw.showNozzles === 'boolean' ? pRaw.showNozzles : defPref.showNozzles,
+    showGrid: boolOr(pRaw.showGrid, defPref.showGrid),
+    showAnnotations: boolOr(pRaw.showAnnotations, defPref.showAnnotations),
+    showNozzles: boolOr(pRaw.showNozzles, defPref.showNozzles),
     glassOpacityScale: clampNum(pRaw.glassOpacityScale, 0.35, 2.0, defPref.glassOpacityScale),
-    dockCollapsed:
-      typeof pRaw.dockCollapsed === 'boolean' ? pRaw.dockCollapsed : defPref.dockCollapsed,
+    dockCollapsed: boolOr(pRaw.dockCollapsed, defPref.dockCollapsed),
+    showFalseCeiling: boolOr(pRaw.showFalseCeiling, defPref.showFalseCeiling),
+    showRaisedFloor: boolOr(pRaw.showRaisedFloor, defPref.showRaisedFloor),
+    showWindows: boolOr(pRaw.showWindows, defPref.showWindows),
+    showLeaks: boolOr(pRaw.showLeaks, defPref.showLeaks),
+    showHvac: boolOr(pRaw.showHvac, defPref.showHvac),
+    showPrv: boolOr(pRaw.showPrv, defPref.showPrv),
+    dockMetrics,
+    help: {
+      showTooltips: boolOr(helpRaw.showTooltips, defPref.help.showTooltips),
+      showShortcutHints: boolOr(helpRaw.showShortcutHints, defPref.help.showShortcutHints),
+      showWelcomeHelp: boolOr(helpRaw.showWelcomeHelp, defPref.help.showWelcomeHelp),
+    },
+    keyboard: {
+      enabled: boolOr(keyboardRaw.enabled, defPref.keyboard.enabled),
+      bindings,
+    },
+    placement: {
+      snapEnabled: boolOr(placementRaw.snapEnabled, defPref.placement.snapEnabled),
+      snapStepM: clampNum(placementRaw.snapStepM, 0.01, 1, defPref.placement.snapStepM),
+      showGuides: boolOr(placementRaw.showGuides, defPref.placement.showGuides),
+      showCoordsHud: boolOr(placementRaw.showCoordsHud, defPref.placement.showCoordsHud),
+    },
   };
 
   const defFt = createDefaultFanTest();
@@ -196,10 +512,11 @@ export function sanitizeWorkspace(raw: unknown): WorkspaceState {
   };
 
   return {
-    version: 2,
+    version: WORKSPACE_VERSION,
     room,
     environment,
     door,
+    features,
     racks,
     lastRackTemplate,
     lastCreatedRackId: typeof obj.lastCreatedRackId === 'string' ? obj.lastCreatedRackId : null,

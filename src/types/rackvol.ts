@@ -30,6 +30,227 @@ export type GasPhase = 'idle' | 'descending' | 'holding' | 'dissipating';
 
 export type ThemeMode = 'light' | 'dark';
 
+/** Identificadores de las métricas configurables del panel inferior. */
+export type DockMetricId =
+  | 'netVolume'
+  | 'grossVolume'
+  | 'floorArea'
+  | 'racks'
+  | 'protectedHeight'
+  | 'tallestRack'
+  | 'elevation'
+  | 'tempCurrent'
+  | 'tempMedian'
+  | 'humidityCurrent'
+  | 'humidityMedian'
+  | 'holdTime';
+
+/** Catálogo ordenado de métricas del panel inferior (para Configuración). */
+export const DOCK_METRIC_META: {
+  id: DockMetricId;
+  label: string;
+  group: 'volume' | 'environment';
+}[] = [
+  { id: 'netVolume', label: 'Vol. neto', group: 'volume' },
+  { id: 'grossVolume', label: 'Vol. bruto', group: 'volume' },
+  { id: 'floorArea', label: 'Área', group: 'volume' },
+  { id: 'racks', label: 'Racks (volumen)', group: 'volume' },
+  { id: 'protectedHeight', label: 'H. protegida', group: 'volume' },
+  { id: 'tallestRack', label: 'Rack máx.', group: 'volume' },
+  { id: 'elevation', label: 'Elevación', group: 'environment' },
+  { id: 'tempCurrent', label: 'T. actual', group: 'environment' },
+  { id: 'tempMedian', label: 'T. mediana', group: 'environment' },
+  { id: 'humidityCurrent', label: 'H. actual', group: 'environment' },
+  { id: 'humidityMedian', label: 'H. mediana', group: 'environment' },
+  { id: 'holdTime', label: 'HT est.', group: 'environment' },
+];
+
+export function createDefaultDockMetrics(): Record<DockMetricId, boolean> {
+  return {
+    netVolume: true,
+    grossVolume: true,
+    floorArea: true,
+    racks: true,
+    protectedHeight: true,
+    tallestRack: true,
+    elevation: true,
+    tempCurrent: true,
+    tempMedian: true,
+    humidityCurrent: true,
+    humidityMedian: true,
+    holdTime: true,
+  };
+}
+
+export interface HelpPreferences {
+  /** Mostrar ayudas emergentes (title/tooltips) en controles. */
+  showTooltips: boolean;
+  /** Mostrar recordatorios breves de atajos en el visor. */
+  showShortcutHints: boolean;
+  /** Mostrar tarjeta de bienvenida/ayuda inicial. */
+  showWelcomeHelp: boolean;
+}
+
+export interface KeyboardPreferences {
+  enabled: boolean;
+  /** Reservado para remapeo de atajos (id de acción → combinación). */
+  bindings: Record<string, string>;
+}
+
+export interface PlacementPreferences {
+  snapEnabled: boolean;
+  /** Paso de rejilla/snap en metros (p. ej. 0.05, 0.10, 0.25). */
+  snapStepM: number;
+  showGuides: boolean;
+  showCoordsHud: boolean;
+}
+
+export type LeakSurface = 'wall' | 'ceiling' | 'floor';
+export type LeakSide = 'lower' | 'upper';
+export type HvacUnitKind = 'split' | 'cassette' | 'precision' | 'in-row' | 'other';
+export type HvacMount = 'floor' | 'ceiling' | 'wall';
+export type PrvMount = 'wall' | 'ceiling';
+
+export interface FalseCeilingConfig {
+  enabled: boolean;
+  /** Altura de la cara inferior del cielo falso medida desde el piso terminado (m). */
+  height: number;
+  /** Incluir el volumen del plenum sobre el cielo falso en el volumen protegido. */
+  includePlenumVolume: boolean;
+}
+
+export interface RaisedFloorConfig {
+  enabled: boolean;
+  /** Altura del plenum bajo el piso falso (m). */
+  plenumHeight: number;
+  /** Incluir el volumen del plenum bajo el piso falso en el volumen protegido. */
+  includePlenumVolume: boolean;
+}
+
+export interface WindowSpec {
+  id: string;
+  label: string;
+  wall: WallSide;
+  /** Desplazamiento a lo largo de la pared desde su centro (m). */
+  offset: number;
+  width: number;
+  height: number;
+  /** Altura del antepecho desde el piso terminado (m). */
+  sillHeight: number;
+}
+
+export interface LeakSpec {
+  id: string;
+  label: string;
+  surface: LeakSurface;
+  /** Pared asociada; null cuando la fuga está en techo o piso. */
+  wall: WallSide | null;
+  /** Desplazamiento a lo largo de la pared (m). */
+  offset: number;
+  height: number;
+  areaCm2: number;
+  side: LeakSide;
+}
+
+export interface HvacUnitSpec {
+  id: string;
+  label: string;
+  kind: HvacUnitKind;
+  width: number;
+  depth: number;
+  height: number;
+  /** Centro X dentro del recinto (m). */
+  x: number;
+  /** Centro Z dentro del recinto (m). */
+  z: number;
+  /** Rotación en grados alrededor de Y. */
+  rotation: number;
+  mount: HvacMount;
+  /** Restar el volumen ocupado del volumen neto. */
+  subtractVolume: boolean;
+}
+
+export interface PrvSpec {
+  id: string;
+  label: string;
+  mount: PrvMount;
+  /** Pared asociada cuando mount === 'wall'. */
+  wall: WallSide | null;
+  offset: number;
+  height: number;
+  /** Área de alivio por unidad (cm²). */
+  areaCm2: number;
+  /** Número de unidades instaladas. */
+  count: number;
+  /** Presión de apertura (Pa). */
+  openPressurePa: number;
+}
+
+export interface RoomFeaturesConfig {
+  falseCeiling: FalseCeilingConfig;
+  raisedFloor: RaisedFloorConfig;
+  windows: WindowSpec[];
+  leaks: LeakSpec[];
+  hvacUnits: HvacUnitSpec[];
+  prvs: PrvSpec[];
+}
+
+export const WORKSPACE_VERSION = 3;
+
+/** Límites de saneamiento/edición de los elementos del recinto. */
+export const ROOM_FEATURE_LIMITS = {
+  falseCeiling: { minHeight: 1.0 },
+  raisedFloor: { minPlenum: 0.05, maxPlenum: 1.5 },
+  windows: {
+    maxItems: 24,
+    minWidth: 0.2,
+    maxWidth: 20,
+    minHeight: 0.2,
+    maxHeight: 12,
+    maxOffset: 50,
+  },
+  leaks: {
+    maxItems: 48,
+    minAreaCm2: 0.1,
+    maxAreaCm2: 50000,
+    maxOffset: 50,
+  },
+  hvac: {
+    maxItems: 16,
+    minDim: 0.15,
+    maxDim: 6,
+  },
+  prvs: {
+    maxItems: 12,
+    minAreaCm2: 5,
+    maxAreaCm2: 5000,
+    minUnits: 1,
+    maxUnits: 50,
+    minOpenPressurePa: 5,
+    maxOpenPressurePa: 5000,
+    maxOffset: 50,
+  },
+} as const;
+
+export function createDefaultRoomFeatures(): RoomFeaturesConfig {
+  return {
+    falseCeiling: {
+      enabled: false,
+      height: 2.8,
+      includePlenumVolume: false,
+    },
+    raisedFloor: {
+      enabled: false,
+      plenumHeight: 0.3,
+      includePlenumVolume: false,
+    },
+    windows: [],
+    leaks: [],
+    hvacUnits: [],
+    prvs: [],
+  };
+}
+
 export type AirflowMode = 'idle' | 'pressurize' | 'depressurize';
 
 export type LeakProfile = 'hermetic' | 'good' | 'moderate' | 'leaky' | 'custom';
@@ -105,6 +326,18 @@ export interface AppPreferences {
   showNozzles: boolean;
   glassOpacityScale: number; // 0.4..1.8
   dockCollapsed: boolean;
+  // Capas de elementos avanzados del recinto
+  showFalseCeiling: boolean;
+  showRaisedFloor: boolean;
+  showWindows: boolean;
+  showLeaks: boolean;
+  showHvac: boolean;
+  showPrv: boolean;
+  // Configuración de panel inferior, ayuda, teclado y posicionamiento
+  dockMetrics: Record<DockMetricId, boolean>;
+  help: HelpPreferences;
+  keyboard: KeyboardPreferences;
+  placement: PlacementPreferences;
 }
 
 export interface FanTestConfig {
@@ -186,6 +419,7 @@ export interface WorkspaceState {
   room: RoomConfig;
   environment: EnvironmentConfig;
   door: DoorConfig;
+  features: RoomFeaturesConfig;
   racks: RackItem[];
   lastRackTemplate: RackDimensions;
   lastCreatedRackId: string | null;
@@ -634,6 +868,28 @@ export function createDefaultPreferences(): AppPreferences {
     showNozzles: true,
     glassOpacityScale: 1.0,
     dockCollapsed: false,
+    showFalseCeiling: true,
+    showRaisedFloor: true,
+    showWindows: true,
+    showLeaks: true,
+    showHvac: true,
+    showPrv: true,
+    dockMetrics: createDefaultDockMetrics(),
+    help: {
+      showTooltips: true,
+      showShortcutHints: true,
+      showWelcomeHelp: false,
+    },
+    keyboard: {
+      enabled: true,
+      bindings: {},
+    },
+    placement: {
+      snapEnabled: true,
+      snapStepM: 0.05,
+      showGuides: true,
+      showCoordsHud: true,
+    },
   };
 }
 
@@ -665,7 +921,7 @@ export function createDefaultFanTest(): FanTestConfig {
 
 export function createDefaultWorkspace(): WorkspaceState {
   return {
-    version: 2,
+    version: WORKSPACE_VERSION,
     room: {
       name: 'Sala CPD-01',
       width: 6.0,
@@ -687,6 +943,7 @@ export function createDefaultWorkspace(): WorkspaceState {
       height: 2.1,
       fanActive: true,
     },
+    features: createDefaultRoomFeatures(),
     racks: [
       { id: 'rack-1', label: 'R-01', width: 0.6, depth: 1.0, height: 2.0, x: 1.55, z: 1.85, rotation: 0 },
       { id: 'rack-2', label: 'R-02', width: 0.6, depth: 1.0, height: 2.0, x: 2.35, z: 1.85, rotation: 0 },
