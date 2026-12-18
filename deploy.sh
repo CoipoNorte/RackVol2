@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# deploy.sh — Automatiza verificación, build, commit/push y despliegue de
-#             RackVol en GitHub Pages (rama gh-pages).
+# deploy.sh — Automatiza verificación, build, commit/push forzado y despliegue
+#             forzado de RackVol en GitHub Pages (rama gh-pages).
 #
 # Repositorio: https://github.com/CoipoNorte/RackVol2.git
+# Política del proyecto: TODA modificación debe terminar con este script para
+# quedar forzada en origin/main y publicada en gh-pages (no hay pruebas locales).
 # Uso:
 #   ./deploy.sh "mensaje del commit"
 #   ./deploy.sh --deploy-only
@@ -130,14 +132,14 @@ if [[ "$DEPLOY_ONLY" == false ]]; then
     echo "ℹ No hay cambios pendientes para hacer commit."
   fi
 
-  echo "→ Subiendo rama '$SOURCE_BRANCH' a origin..."
-  git push -u origin "$SOURCE_BRANCH"
+  echo "→ Subiendo rama '$SOURCE_BRANCH' a origin (push forzado)..."
+  git push --force -u origin "$SOURCE_BRANCH"
 fi
 
-# Desplegar dist/ en la rama gh-pages
+# Desplegar dist/ en la rama gh-pages (forzado, sin historial padre)
 DEPLOY_MSG="deploy: publica RackVol ($(date '+%Y-%m-%d %H:%M:%S'))"
-echo "→ Desplegando dist/ en la rama gh-pages..."
-npx --yes gh-pages -d dist --branch gh-pages --dotfiles -m "$DEPLOY_MSG"
+echo "→ Desplegando dist/ en la rama gh-pages (push forzado)..."
+npx --yes gh-pages -d dist --branch gh-pages --dotfiles --no-history -m "$DEPLOY_MSG"
 
 echo ""
 echo "✓ Despliegue completado correctamente."
