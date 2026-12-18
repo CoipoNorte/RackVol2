@@ -605,6 +605,11 @@ export function App() {
         onOpenSettings={() => setActiveModal({ type: 'settings' })}
       />
 
+      {/* Visor 3D + panel inferior flotante: el canvas conserva su tamaño y no parpadea al desplegar/ocultar el panel */}
+      <div
+        data-rv-viewport
+        className="relative flex-1 min-h-0 flex flex-col overflow-hidden"
+      >
       {/* Visor 3D principal (Three.js) */}
       <Viewport3D
         ref={viewportRef}
@@ -671,6 +676,7 @@ export function App() {
         onOpenSimulator={() => setActiveModal({ type: 'simulator', tab: 'fantest' })}
         onOpenSettings={() => setActiveModal({ type: 'settings' })}
       />
+      </div>
 
       {/* Ventanas modales */}
       <RoomModal

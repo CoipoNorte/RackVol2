@@ -7,7 +7,7 @@ Checklist operativo para que futuras sesiones mantengan consistencia, velocidad 
 ## 1. Decisiones de producto que deben respetarse
 
 - **Barra superior (`TopBar.tsx`):** **UNA sola fila simple** en formato **carrusel táctil y arrastrable**, **sin nombre del proyecto (`RackVol`)**, sin segunda fila de pestañas, sin flechas laterales y sin botón de `Menú` que duplique opciones. (El usuario rechazó explícitamente complicar la cabecera.)
-- **Panel inferior (`TelemetryDock.tsx`):** siempre arrastrable/ocultable; en estado oculto conserva `Neto`, `Hp` y `HT~` + botón copiar. En pantallas bajas (`< 480px`) se renderiza como carrusel de chips de una sola fila.
+- **Panel inferior (`TelemetryDock.tsx`):** siempre arrastrable/ocultable y **flotante sobre el visor** (`absolute bottom-0`), para que desplegarlo/ocultarlo no redimensione el canvas WebGL ni parpadee la pantalla. Publica su altura visible en `--rv-dock-h` (contenedor `[data-rv-viewport]`) para que las barras flotantes del visor queden por encima. En estado oculto conserva `Neto`, `Hp` y `HT~` + botón copiar. En pantallas bajas (`< 480px`) se renderiza como carrusel de chips de una sola fila.
 - **Idioma:** toda la interfaz, etiquetas, errores, documentación y comentarios técnicos en **español**.
 - **Rigor de dominio:** mantener siempre visibles las advertencias de que *Hold Time*, plano neutro, sobrepresión pico y `PRV` son estimaciones educativas/screening (no sustituyen **FanTestic Integrity**, listados UL/FM ni al **AHJ**), y distinguir visualmente datos `DEMO` vs `MANUAL`.
 

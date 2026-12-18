@@ -248,7 +248,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
         <div
           className={cn(
             'pointer-events-none absolute z-10 flex flex-col gap-1',
-            'bottom-2 left-1/2 -translate-x-1/2 sm:bottom-auto sm:top-2.5 sm:left-2.5 sm:translate-x-0',
+            'bottom-[calc(var(--rv-dock-h,3rem)+0.625rem)] left-1/2 -translate-x-1/2 sm:bottom-auto sm:top-2.5 sm:left-2.5 sm:translate-x-0',
             selectedRack && 'hidden sm:flex'
           )}
         >
@@ -453,7 +453,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
 
         {/* Barra flotante rápida para el rack seleccionado */}
         {selectedRack && (
-          <div className="absolute bottom-2.5 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1 px-2 py-1.5 rounded-xl bg-slate-900/92 text-white backdrop-blur-md border border-white/15 shadow-lg max-w-[95%]">
+          <div className="absolute bottom-[calc(var(--rv-dock-h,3rem)+0.625rem)] left-1/2 -translate-x-1/2 z-10 flex items-center gap-1 px-2 py-1.5 rounded-xl bg-slate-900/92 text-white backdrop-blur-md border border-white/15 shadow-lg max-w-[95%]">
             <div className="flex items-center gap-1.5 px-1.5 text-xs">
               <span className="font-mono font-bold text-sky-300">{selectedRack.label}</span>
               <span className="hidden sm:inline font-mono text-[10.5px] text-slate-300">

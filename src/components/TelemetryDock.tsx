@@ -182,8 +182,30 @@ export const TelemetryDock: React.FC<TelemetryDockProps> = ({
   onOpenSettings,
 }) => {
   const contentRef = useRef<HTMLDivElement | null>(null);
+  const sectionRef = useRef<HTMLElement | null>(null);
   const [measuredHeight, setMeasuredHeight] = useState<number>(260);
   const [dragHeight, setDragHeight] = useState<number | null>(null);
+
+  // Publica la altura visible real del panel como variable CSS en el contenedor del visor.
+  // Así los controles flotantes del visor se elevan sobre el panel sin redimensionar el canvas WebGL.
+  useEffect(() => {
+    const section = sectionRef.current;
+    const host = section?.parentElement;
+    if (!section || !host) return;
+    const publish = () => {
+      const h = Math.max(0, Math.round(section.getBoundingClientRect().height * 10) / 10);
+      host.style.setProperty('--rv-dock-h', `${h}px`);
+    };
+    publish();
+    const ro = new ResizeObserver(publish);
+    ro.observe(section);
+    window.addEventListener('resize', publish);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', publish);
+      host.style.removeProperty('--rv-dock-h');
+    };
+  }, []);
 
   // Pantallas de poca altura (móvil apaisado, ventanas bajas): modo chip horizontal
   const isShort = useMediaQuery('(max-height: 479.5px)');
@@ -479,9 +501,10 @@ export const TelemetryDock: React.FC<TelemetryDockProps> = ({
 
   return (
     <section
+      ref={sectionRef}
       aria-label="Datos calculados y parámetros Fan Test"
       className={cn(
-        'relative z-20 shrink-0 border-t border-slate-200/95 dark:border-slate-800',
+        'absolute inset-x-0 bottom-0 z-20 border-t border-slate-200/95 dark:border-slate-800',
         'bg-slate-100/94 dark:bg-slate-900/94 backdrop-blur-md',
         'shadow-[0_-3px_14px_rgba(15,23,42,0.08)] dark:shadow-[0_-4px_18px_rgba(0,0,0,0.45)]',
         'pb-[env(safe-area-inset-bottom)]'
