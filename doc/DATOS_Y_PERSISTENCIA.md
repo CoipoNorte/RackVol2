@@ -1,0 +1,74 @@
+# Datos, Esquema y Persistencia
+
+## 1. Almacenamiento local
+
+| Almacén | Nombre / Clave | Uso |
+| --- | --- | --- |
+| `IndexedDB` (primario) | DB `rackvol_db` · v`1` · store `workspace` · key `active_project` | Proyecto completo `WorkspaceState`. |
+| `localStorage` (respaldo) | `rackvol_workspace_fallback_v1` | Fallback automático si `IndexedDB` falla o está bloqueado. |
+| `localStorage` (quiz) | `rackvol_quiz_best_v1` | Mejor puntuación del quiz diagnóstico (`0..10`). |
+| Memoria (último recurso) | Estado React | Si ambos almacenes fallan (p. ej. iframe restringido). |
+
+---
+
+## 2. Esquema `WorkspaceState` (`version: 2`)
+
+```ts
+interface WorkspaceState {
+  version: number;               // 2
+  room: RoomConfig;              // name, width, length, height, protectedHeight (m)
+  environment: EnvironmentConfig;// elevationMsnm, humidityMedian/Current, tempMedian/Current
+  door: DoorConfig;              // wall, offset, width, height, fanActive
+  racks: RackItem[];             // id, label, width, depth, height, x, z, rotation
+  lastRackTemplate: RackDimensions;
+  lastCreatedRackId: string | null;
+  nextRackNumber: number;
+  gasAgent: GasAgent;            // uno de los 10 IDs en GAS_AGENTS
+  preferences: AppPreferences;   // theme, showGrid, showAnnotations, showNozzles, glassOpacityScale, dockCollapsed
+  fanTest: FanTestConfig;
+  updatedAt: string;             // ISO timestamp
+}
+```
+
+### `FanTestConfig`
+| Campo | Rango saneado (`rackvolDb.ts`) | Default | Notas |
+| --- | --- | --- | --- |
+| `standard` | `'nfpa2001' \| 'iso14520'` | `'nfpa2001'` | Define objetivos `ΔP` y límite `P_bt`. |
+| `targetPressurePa` | `10..75` | `50` | Presión de simulación 3D y caudal mostrado. |
+| `leakExponent` | `0.45..1.1` | `0.65` | Usado si no hay curva medida utilizable. |
+| `leakProfile` | `'hermetic' \| 'good' \| 'moderate' \| 'leaky' \| 'custom'` | `'good'` | `120 / 260 / 440 / 750 cm²` o manual. |
+| `customElaCm2` | `10..2000` | `260` | Solo activo en `leakProfile === 'custom'`. |
+| `testBaselinePressurePa` | `0..100` | `0.6` | Bias con fan apagado (`P_bt`). |
+| `testInsideTempC` / `testOutsideTempC` | `-50..70` | `21.2` / `18.0` | Registro de ensayo (visible en `ISO 14520`). |
+| `readings` | máx. `40` ítems | `[]` | `{ id, direction, inducedPressurePa, flowM3h, source: 'manual' \| 'simulated', createdAt }`. |
+| `lowerLeakageFraction` | `0.15..0.5` | `0.5` | Fracción baja `F` (`0.5` conservadora). |
+| `holdBiasPressurePa` | `-100..100` | `0` | Bias esperado durante hold (`P_bh`). |
+| `enclosurePressureLimitPa` | `100..2000` | `500` | Límite estructural para screening `PRV`. |
+| `bclaCm2` | `0..5000 \| null` | `null` | Fuga medida bajo cielo falso para `F = BCLA / EqLA₁₀`. |
+| `holdModel` | `'sharp' \| 'wide' \| 'continuous'` | `'continuous'` | Modelo activo en HUD y animación 3D. |
+| `initialConcPct` | `0.1..90` | `44.0` | Concentración inicial post-descarga. |
+| `minimumHoldConcPct` | `0.1..90` | `34.34` | Umbral mínimo al final del hold. |
+| `requiredHoldTimeMin` | `0.5..240` | `10` | Meta de retención para comparación y solver `EqLA₁₀`. |
+| `dischargeTimeSec` | `1..600` | `60` | `60` típico inerte, `10` típico halocarbono. |
+| `cylinderSpec` | `'80L-200' \| '80L-300' \| '140L-300'` | `'80L-300'` | Solo usado en dimensionamiento de gases inertes. |
+| `designConcPct` | `2..70` | `40.4` | Ampliado de `25..60` para soportar halocarbonos (`4.2–16.4%`). |
+| `useProtectedVolume` | `boolean` | `false` | Usa `protectedNetVolume` en vez de `netVolume`. |
+
+### `sanitizeWorkspace(raw)`
+- Valida y recorta **todos** los campos numéricos, strings, enums y `door` (`clampDoorToRoom`).
+- **Importante:** `VALID_AGENTS` se deriva dinámicamente de `GAS_AGENTS.map((a) => a.id)`, así cualquier agente nuevo añadido en `src/types/rackvol.ts` queda soportado automáticamente.
+- También sanea el estado al importar un respaldo `.json` desde `SettingsModal.tsx`.
+
+---
+
+## 3. Formatos de exportación e importación
+
+1. **Proyecto completo `.json` (`SettingsModal.tsx`):**
+   - Descarga `{ ...workspace }` (sin `metrics` derivadas) como `rackvol-<nombre>-<YYYY-MM-DD>.json`.
+   - Al importar: valida `file.size <= 4 MB`, `room` objeto y `racks` array; pasa por `sanitizeWorkspace()` y guarda en `IndexedDB`.
+   - *Copiar JSON* incluye `{ ...state, metrics }` para inspección externa.
+2. **Lecturas `Q-P` CSV/TSV (`ReadingsTab.tsx`):**
+   - Columnas exportadas: `standard, direction, induced_pressure_Pa, fan_flow_m3h, source, baseline_Pa, inside_temp_C, outside_temp_C`.
+   - El parser de importación (`parseReadingsText`) acepta separador `,`, `;` o `\t`, omite encabezados textuales, detecta `pressurize`/`depressurize` (o `+`/`-`), interpreta presión negativa como despresurización y convierte decimales con coma. Las filas importadas siempre se marcan `source: 'manual'`.
+3. **Ficha técnica (`SummaryModal.tsx` / `calculations.ts`):**
+   - Texto plano, TSV para Excel/Sheets y JSON completo.

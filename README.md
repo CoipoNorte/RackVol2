@@ -10,7 +10,7 @@ Aplicación web 3D interactiva (construida con **Three.js**, **React**, **TypeSc
 ## Características principales
 
 - **Cálculo automático en tiempo real:** Área de planta (`m²`), perímetro, área envolvente, volumen bruto (`m³`), volumen ocupado por racks (`m³`), **volumen neto** (`m³`) y volumen neto dentro de la **altura protegida** (`m³`).
-- **Persistencia local con `IndexedDB`:** Guarda automáticamente en el navegador las medidas del recinto, la altura protegida, la posición de la puerta, todos los racks y los parámetros ambientales (elevación, temperaturas y humedades). Incluye respaldo automático en `localStorage` si `IndexedDB` no estuviera disponible.
+- **Persistencia local con `IndexedDB`:** Guarda automáticamente en el navegador las medidas del recinto, la altura protegida, la posición de la puerta, todos los racks y los parámetros ambientales (elevación, temperaturas y humedades). Incluye respaldo automático en `localStorage` si `IndexedDB` no estuviera disponible. Desde **Ajustes** puedes **copiar, descargar o importar el proyecto completo en JSON** (sala, racks, puerta, preferencias, parámetros y lecturas Q-P).
 - **Visor 3D optimizado (Three.js):**
   - Ejes **X** (Ancho, rojo), **Y** (Alto, verde) y **Z** (Largo, azul) visibles desde la esquina de origen `(0, 0, 0)` con cotas directas en escena.
   - **Altura protegida** destacada con franja perimetral, plano horizontal discontinuo en color esmeralda y cota vertical independiente.
@@ -72,11 +72,10 @@ Aplicación web 3D interactiva (construida con **Three.js**, **React**, **TypeSc
 - **Editar un rack:** Haz **clic (o toque corto)** sobre cualquier rack en el visor 3D para abrir su modal de edición (**Alto**, **Ancho**, **Largo**, **Rotación** y **Posición X/Z**). Si editas el último rack creado, sus nuevas medidas pasan a ser la plantilla del siguiente rack.
 - **Mover:** Mantén presionado un rack y arrástralo sobre el piso. El sistema impide que salga del recinto o se superponga con otros racks.
 - **Rotar:** Con un rack seleccionado, usa los botones **-90° / +90°** de la barra flotante inferior del visor, presiona la tecla **`R`** (o `Shift + R`), o define un ángulo exacto en su modal de edición.
-- **Ordenar automáticamente:** Pulsa **Ordenar**, ajusta la separación mínima, el ancho de pasillo y la opción de despeje de puerta, y selecciona:
-  - **En filas**
-  - **En columnas**
-  - **Cuadrícula** (de izquierda a derecha y de arriba abajo)
-  - **Dispersión aleatoria** (puedes pulsarla varias veces para generar nuevas distribuciones sin colisiones)
+- **Ordenar automáticamente (10 modalidades sin colisiones):** Pulsa **Ordenar**, ajusta separación, pasillo, despeje de puerta, racks por isla o inclinación diagonal, y elige:
+  - **Clásicas:** **En filas**, **En columnas**, **Cuadrícula** (izquierda a derecha y arriba abajo) y **Dispersión aleatoria** (repetible).
+  - **Avanzadas:** **Perimetral (U)** con el centro de la sala libre; **Espina dorsal** (pares de filas espalda contra espalda con pasillos anchos, base de contención fría/caliente); **Escalonada** (filas impares desplazadas media celda); **Diagonal** (±30° / ±45°); **Islas** (clústeres de 4–9 racks); **Compacta** (máxima densidad, orientación óptima 0°/90°).
+  - Cada tarjeta incluye **mini-plano esquemático**, y tras aplicar puedes probar otra modalidad o **Deshacer** para volver a la distribución anterior sin cerrar el modal.
 
 ### 5. Simular la descarga de gas inerte
 Pulsa **Simular gas** (o **Gas** en móvil) para ejecutar la animación demostrativa:
@@ -139,6 +138,12 @@ chmod +x deploy.sh
 ```
 
 Una vez ejecutado por primera vez, en GitHub ve a **Settings → Pages** y confirma que **Source** esté configurado en **Deploy from a branch** → rama **`gh-pages`** / carpeta **`/ (root)`**.
+
+---
+
+## Documentación técnica (`doc/`)
+
+Para arquitectura, referencia de módulos, modelos matemáticos, escena 3D, esquema de `IndexedDB` y guía para continuar desarrollando con Claude, consulta [`doc/INDEX.md`](./doc/INDEX.md).
 
 ---
 

@@ -1,0 +1,135 @@
+# Modelos Físicos, Fórmulas y Catálogo de Agentes
+
+Todas las ecuaciones aquí documentadas reflejan la implementación exacta en `src/utils/` y `src/types/rackvol.ts`. Los resultados de `Hold Time`, plano neutro, sobrepresión pico y `PRV` tienen carácter **educativo y de pre-diseño** (no sustituyen **FanTestic Integrity**, listados UL/FM ni aprobación del AHJ).
+
+---
+
+## 1. Geometría del recinto (`src/utils/calculations.ts`)
+
+- $A_{\text{planta}} = W \cdot L$ (`m²`)
+- $P = 2(W + L)$ (`m`)
+- $A_{\text{envolvente}} = 2 A_{\text{planta}} + P \cdot H$ (`m²`)
+- $V_{\text{bruto}} = W \cdot L \cdot H$ (`m³`)
+- $V_{\text{racks}} = \sum (w_i \cdot d_i \cdot h_i)$ (`m³`)
+- $V_{\text{neto}} = \max(0,\; V_{\text{bruto}} - V_{\text{racks}})$ (`m³`)
+- **Zona protegida** ($H_p = \text{clamp}(H_p, 0, H)$):
+  - $V_{\text{prot,bruto}} = W \cdot L \cdot H_p$
+  - $V_{\text{prot,racks}} = \sum w_i \cdot d_i \cdot \min(h_i, H_p)$
+  - $V_{\text{prot,neto}} = \max(0,\; V_{\text{prot,bruto}} - V_{\text{prot,racks}})$
+
+---
+
+## 2. Propiedades del aire húmedo (`src/utils/physics.ts`)
+
+Usa elevación `h` (`msnm`, clamped `[-500, 9000]`), temperatura actual `tC` (`°C`, `[-50, 70]`) y humedad relativa `rh` (`[0, 100]`):
+
+- **Presión barométrica ISA (`Pa`):**
+  $$P = 101325 \cdot (1 - 2.25577 \times 10^{-5} \cdot h)^{5.25588}$$
+- **Presión de vapor saturado (Tetens, `kPa`):**
+  $$P_{\text{sat}} = 0.61078 \cdot \exp\left(\frac{17.27 \cdot t_C}{t_C + 237.3}\right), \quad P_v = \frac{RH}{100} P_{\text{sat}}$$
+- **Densidad aire húmedo (`kg/m³`):**
+  $$\rho_{\text{air}} = \frac{P - 1000 P_v}{287.058 \cdot T_K} + \frac{1000 P_v}{461.495 \cdot T_K}$$
+- **Factores de corrección:**
+  - `altitudeFactor` ($\text{ACF}$) $= \frac{P_{\text{kPa}}}{101.325}$
+  - `tempFactor` $= \frac{293.15}{T_K}$
+
+---
+
+## 3. Regresión multipunto *Fan Test* (`src/utils/fanTestAnalysis.ts`)
+
+Constantes de referencia: $C_d = 0.61$, $\rho_{\text{ref}} = 1.2\ \text{kg/m}^3$, $P_{\text{ref}} = 10\ \text{Pa}$.
+
+- Se ajusta por separado **presurización (`+`)** y **despresurización (`−`)** en ejes log-log:
+  $$\ln Q = \ln k_1 + n \ln \Delta P \implies Q = k_1 \cdot \Delta P^n$$
+  (`Q` en `m³/h`, `ΔP` en `Pa`, `k₁` en `(m³/h)/Paⁿ`).
+- **Áreas equivalentes y efectivas:**
+  - $\text{EqLA}_{10}\ (\text{cm}^2) = \frac{Q_{10}/3600}{0.61 \sqrt{2 \cdot 10 / 1.2}} \cdot 10^4$
+  - $\text{EqLA}_{125}\ (\text{cm}^2) = \frac{Q_{125}/3600}{0.61 \sqrt{2 \cdot 125 / 1.2}} \cdot 10^4$ (referencia para `PRV`)
+  - $\text{EfLA}_{4}\ (\text{cm}^2) = \frac{Q_{4}/3600}{\sqrt{2 \cdot 4 / 1.2}} \cdot 10^4$ (referencia ASTM E779, `Cd = 1.0`)
+- **Indicadores derivados (`physics.ts`):**
+  - `airflow50M3h` $= Q(50\ \text{Pa})$ (promedio direccional si hay curva utilizable).
+  - `ach50` $= Q_{50} / \max(1, V_{\text{neto}})$ (`1/h`).
+  - `specificLeakageM3hM2` $= Q_{50} / \max(1, A_{\text{envolvente}})$ (`m³/h·m²`).
+- **Protocolos de referencia (`INTEGRITY_STANDARD_META`):**
+  - `nfpa2001`: `baselineLimitPa = 5`, objetivos `[10, 50]` Pa (2 puntos por dirección).
+  - `iso14520`: `baselineLimitPa = 3`, objetivos `[10, 22.5, 35, 47.5, 60]` Pa (5 puntos por dirección).
+- **Criterios de validez de curva:**
+  - `fit.valid`: `n ∈ [0.35, 1.1]` y `R² >= 0.9`.
+  - `usableCurve`: `baselinePass && pressurize?.valid && depressurize?.valid && averageEla10Cm2 && averageExponent`.
+  - Si `usableCurve` es falso, el simulador cae al perfil supuesto (`leakProfile` / `customElaCm2`) y marca `dataSource = 'assumed-leak-profile'`.
+- **Matriz QA (`qaChecks`):**
+  1. `Baseline (P_bt)`: `ok` si `< límite`, si no `fail`.
+  2. `Cobertura (+ / −)`: verifica puntos dentro de `max(1.0 Pa, 5% objetivo)`.
+  3. `Rango ΔP (Pmax/Pmin)`: `ok >= 4.5`, `warn >= 2.5`, `fail < 2.5`.
+  4. `Exponente n medio`: `ok ∈ [0.48, 0.85]`, `warn ∈ [0.45, 1.0]`, si no `fail`.
+  5. `Ajuste log-log (R²)`: `ok >= 0.99`, `warn >= 0.95`, `fail < 0.95`.
+  6. `Acuerdo + vs −`: `ok <= 10%`, `warn <= 20%`, `fail > 20%`.
+
+---
+
+## 4. Modelos de *Hold Time* (`src/utils/holdTimeModel.ts`)
+
+Entradas: $V = V_{\text{neto}}$, $H_0 = H$, $H_p$, $c_i$, $c_{\min}$, $F \in [0.15, 0.50]$, $P_{bh}$ (`holdBiasPressurePa`), $k_1$ (`m³/s/Paⁿ`), $n \in [0.45, 1.0]$, $\rho_{\text{mix}} = \rho_{\text{air}}(1 + c_i (\rho_{\text{rel}} - 1))$.
+
+### Interfase descendente (`sharp` y `wide`)
+Basada en la forma publicada de dos zonas de fuga (NFPA 2001 Annex C / ISO 14520 Annex E):
+$$k_2 = k_1 \left(\frac{\rho_{\text{air}}}{2}\right)^n, \quad k_3 = \frac{2g|\rho_{\text{mix}} - \rho_{\text{air}}|}{\rho_{\text{mix}} + \rho_{\text{air}}}\left(\frac{F}{1-F}\right)^{1/n}, \quad k_4 = \frac{2|P_{bh}|}{\rho_{\text{mix}} + \rho_{\text{air}}}\left(\frac{F}{1-F}\right)^{1/n}$$
+- Si es gas pesado ($\rho_{\text{mix}} > \rho_{\text{air}}$): `leakageSideFraction = F`, altura inferior en `sharp` = $H_p$.
+- Si es gas liviano ($\rho_{\text{mix}} < \rho_{\text{air}}$): `leakageSideFraction = 1 - F`, altura simétrica en `sharp` = $H_0 - H_p$.
+- En **`wide`** (difusa, conservadora):
+  $$r = \min\left(1, \frac{c_i}{2 c_{\min}}\right)$$
+  - Pesado: $H_{\text{low}} = \text{clamp}(H_0 - r(H_0 - H_p),\; H_p, H_0)$
+  - Liviano: $H_{\text{low}} = \text{clamp}(H_0 - r H_p,\; H_0 - H_p, H_0)$
+  *(Simetría corregida para que `wide <= sharp` incluso en `IG-100` con bias.)*
+- Integral:
+  $$t_s = \frac{V}{H_0} \cdot \frac{I(k_3 H_0 + k_4,\; k_3 H_{\text{low}} + k_4,\; n)}{k_2 \cdot F_{\text{lado}} \cdot k_3}, \quad I(a,b,n) = \begin{cases} \ln(a/b) & |1-n|<10^{-5} \\ \frac{a^{1-n}-b^{1-n}}{1-n} & \text{otros} \end{cases}$$
+- Acotado visualmente a `[0.25, 240]` min.
+
+### Mezcla continua (`continuous`)
+Integración numérica en `600` pasos logarítmicos entre $c_i$ y $c_{\min}$ usando cabeza hidrostática media $\Delta P = |\rho_{\text{mix}}(c) - \rho_{\text{air}}| g (H_0/2) + |P_{bh}|$ y $Q_{\text{out}} = k_1 F_{\text{lado}} \Delta P^n$.
+
+---
+
+## 5. Plano neutro, `EqLA₁₀` máxima y screening `PRV` (`src/utils/ventingModel.ts`)
+
+- **Plano neutro (`computeNeutralPlane`):**
+  - $P_{\text{col}} = |\rho_{\text{mix}} - \rho_{\text{air}}| g H_0$
+  - Equilibrio de masa entre fuga inferior (`F`) y superior (`1-F`):
+    $$k_r = \left(\frac{\rho_{\text{mix}}}{\rho_{\text{air}}} \cdot \frac{F_{\text{num}}}{F_{\text{den}}}\right)^{1/n}$$
+    (Pesado: $H_{np}/H_0 = 1 / (1 + k_r)$; Liviano: $H_{np}/H_0 = k_r / (1 + k_r)$, desplazado didácticamente por `holdBiasPressurePa`.)
+- **Bisección `EqLA₁₀` máxima (`solveMaxAllowableEla10`):** 24 iteraciones en `[5, 15000] cm²` hasta que `computeHoldTimeEstimate()` iguale `requiredHoldTimeMin`.
+- **Screening `PRV` (`computeVentingEstimate`):**
+  - Flujo de pico: `peakFactor = 1.45` (inertes) o `1.35` (halocarbonos) sobre el volumen añadido dividido por `dischargeTimeSec`.
+  - $\Delta P_{\text{pico}} = (Q_{\text{pico}} / k_{1,\text{m}^3/\text{s}})^{1/n}$ (acotado `[5, 5000] Pa`).
+  - `requiredVentArea125Cm2` $= \frac{Q_{\text{pico}}}{0.61\sqrt{2 P_{\text{lim}}/\rho_{\text{air}}}} \cdot 10^4$.
+  - `additionalPrvCm2` $= \max(0, A_{\text{req}} - \text{EqLA}_{125})$.
+  - `negativePeakWarning = true` para halocarbonos (descarga rápida `≤ 10 s` provoca pico negativo por enfriamiento seguido de expansión).
+
+---
+
+## 6. Catálogo de 10 agentes (`src/types/rackvol.ts`) y dimensionamiento
+
+### Gases inertes (`category: 'inert'`, descarga típica `60 s`)
+Fórmula educativa: $V_g = V \cdot \frac{C}{100-C} \cdot \text{ACF} \cdot \frac{293.15}{T_K}$ (`Nm³`), cilindros $= \lceil V_g / \text{approxNm3} \rceil$.
+Cilindros (`CYLINDER_SPECS`): `80L-200` (`15.6 Nm³`), `80L-300` (`22.8 Nm³`), `140L-300` (`39.8 Nm³`).
+
+| ID | Nombre | Composición | PM | C típ. | NOAEL / LOAEL | ρ rel. | CO₂ | GWP / ODP |
+| --- | --- | --- | ---: | ---: | --- | ---: | ---: | --- |
+| `IG-541` | Inergen | `52% N₂ · 40% Ar · 8% CO₂` | 34.00 | 40.4% | 43 / 52% | 1.19× | 8% | 0 / 0 |
+| `IG-55` | Argonite | `50% N₂ · 50% Ar` | 33.98 | 37.9% | 43 / 52% | 1.17× | 0% | 0 / 0 |
+| `IG-100` | Nitrógeno | `100% N₂` | 28.02 | 40.3% | 43 / 52% | 0.97× | 0% | 0 / 0 |
+| `IG-01` | Argón | `100% Ar` | 39.95 | 38.0% | 43 / 52% | 1.38× | 0% | 0 / 0 |
+
+### Halocarbonos (`category: 'halocarbon'`, descarga típica `10 s`)
+Fórmula NFPA 2001 / ISO 14520: $S(T) = k_1 + k_2 \cdot t_C$ (`m³/kg`), $W = \frac{V}{S(T)} \cdot \frac{C}{100-C} \cdot \text{ACF}$ (`kg`).
+
+| ID | Nombre | PM | C típ. (A / B / C) | NOAEL / LOAEL | `k₁` / `k₂` | ρ líq. (kg/m³) | ρ rel. | GWP / ODP |
+| --- | --- | ---: | --- | --- | --- | ---: | ---: | --- |
+| `FK-5-1-12` | Novec 1230 | 316.04 | 4.5% (4.5 / 5.9 / 4.7) | 10.0 / >10.0% | `0.0664` / `0.0002741` | 1616 | 11.55× | 1 / 0 |
+| `HFC-227ea` | FM-200 | 170.03 | 7.0% (7.0 / 8.7 / 7.0) | 9.0 / 10.5% | `0.1269` / `0.000513` | 1410 | 6.05× | 3220 / 0 |
+| `HFC-125` | FE-25 | 120.02 | 8.7% (8.7 / 11.3 / 9.0) | 7.5 / 10.0% | `0.1825` / `0.0007` | 1218 | 4.23× | 3500 / 0 |
+| `HFC-23` | FE-13 | 70.01 | 16.2% (16.2 / 16.4 / 16.2) | 30.0 / >50.0% | `0.3164` / `0.00122` | 807 | 2.44× | 14800 / 0 |
+| `HFC-236fa` | FE-36 | 152.04 | 8.8% (8.8 / 9.8 / 8.8) | 10.0 / 15.0% | `0.1413` / `0.00057` | 1377 | 5.44× | 9810 / 0 |
+| `HCFC-Blend-A` | NAF S-III (legado) | 92.90 | 8.6% (8.6 / 10.2 / 8.6) | 10.0 / >10.0% | `0.2413` / `0.00088` | 1200 | 3.21× | 1546 / 0.048 |
+
+> Referencia de verificación incluida en pruebas anteriores: a nivel del mar y `20 °C`, `HFC-227ea` al `7.0%` arroja `W/V = 0.5488 kg/m³` y `FK-5-1-12` al `4.5%` arroja `0.6555 kg/m³`.

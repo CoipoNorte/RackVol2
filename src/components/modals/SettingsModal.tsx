@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Database,
   Download,
@@ -8,6 +8,7 @@ import {
   RotateCcw,
   SlidersHorizontal,
   Sun,
+  Upload,
   Wind,
 } from 'lucide-react';
 import { StorageBackend } from '../../db/rackvolDb';
@@ -26,6 +27,7 @@ interface SettingsModalProps {
   onClose: () => void;
   onChangePreferences: (next: AppPreferences) => void;
   onResetWorkspace: () => void;
+  onImportWorkspace: (raw: unknown) => void;
   onCopied: (label: string, value: string) => void;
 }
 
@@ -38,14 +40,62 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onClose,
   onChangePreferences,
   onResetWorkspace,
+  onImportWorkspace,
   onCopied,
 }) => {
   const isDark = preferences.theme === 'dark';
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
 
   const handleExportJson = async () => {
     const ok = await copyToClipboard(JSON.stringify({ ...state, metrics }, null, 2));
     if (ok) onCopied('JSON completo del proyecto', 'portapapeles');
   };
+
+  const handleDownloadJson = () => {
+    const payload = { ...state };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+      type: 'application/json;charset=utf-8',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `rackvol-${state.room.name.replace(/[^a-z0-9-_]+/gi, '_').slice(0, 32) || 'proyecto'}-${new Date()
+      .toISOString()
+      .slice(0, 10)}.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setImportError(null);
+    if (file.size > 4_000_000) {
+      setImportError('El archivo supera 4 MB; selecciona un proyecto RackVol válido.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result));
+        if (!parsed || typeof parsed !== 'object' || !parsed.room || !Array.isArray(parsed.racks)) {
+          throw new Error('Estructura no reconocida');
+        }
+        onImportWorkspace(parsed);
+        onClose();
+      } catch {
+        setImportError('Archivo JSON no válido. Debe ser un proyecto exportado desde RackVol.');
+      }
+    };
+    reader.onerror = () => setImportError('No se pudo leer el archivo.');
+    reader.readAsText(file);
+  };
+
+  const projectSummary = `${fmtNum(state.room.width)}×${fmtNum(state.room.length)}×${fmtNum(state.room.height)} m · ${state.racks.length} racks · ${state.fanTest.readings.length} lecturas Q-P`;
 
   return (
     <Modal
@@ -188,10 +238,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
         </div>
 
-        {/* Estado de persistencia y respaldo */}
-        <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/35 border border-emerald-200 dark:border-emerald-800/70">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <Database className="w-4.5 h-4.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+        {/* Estado de persistencia y proyecto JSON */}
+        <div className="p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/35 border border-emerald-200 dark:border-emerald-800/70 space-y-2.5">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <Database className="w-4.5 h-4.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
             <div className="min-w-0">
               <div className="text-xs font-bold text-slate-900 dark:text-white">
                 Persistencia activa:{' '}
@@ -201,19 +251,57 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     ? 'LocalStorage'
                     : 'Memoria'}
               </div>
-              <div className="text-[11px] text-slate-600 dark:text-slate-400 truncate">
-                Proyecto: {state.room.name} · {state.racks.length} racks
+              <div className="text-[11px] text-slate-600 dark:text-slate-400 leading-snug">
+                {state.room.name} · {projectSummary}
               </div>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={handleExportJson}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 text-emerald-900 dark:text-emerald-200 hover:bg-emerald-100/70 dark:hover:bg-emerald-900/50 shrink-0"
-          >
-            <Download className="w-3.5 h-3.5" />
-            Copiar JSON
-          </button>
+
+          <div className="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              onClick={handleExportJson}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 text-emerald-900 dark:text-emerald-200 hover:bg-emerald-100/70 dark:hover:bg-emerald-900/50"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Copiar JSON
+            </button>
+            <button
+              type="button"
+              onClick={handleDownloadJson}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 text-emerald-900 dark:text-emerald-200 hover:bg-emerald-100/70 dark:hover:bg-emerald-900/50"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Descargar .json
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setImportError(null);
+                fileInputRef.current?.click();
+              }}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-emerald-600 text-white hover:bg-emerald-700"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              Importar .json
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="application/json,.json"
+              className="hidden"
+              onChange={handleImportFile}
+              aria-label="Importar proyecto RackVol en JSON"
+            />
+          </div>
+          <p className="text-[10px] text-slate-600 dark:text-slate-400 leading-snug">
+            El respaldo .json incluye sala, racks, puerta, preferencias, parámetros y lecturas Q-P. Importarlo reemplaza el proyecto actual y lo guarda en IndexedDB.
+          </p>
+          {importError && (
+            <p className="text-[10.5px] font-semibold text-rose-700 dark:text-rose-300">
+              {importError}
+            </p>
+          )}
         </div>
       </div>
     </Modal>

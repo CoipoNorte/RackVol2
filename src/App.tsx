@@ -11,7 +11,12 @@ import { SummaryModal } from './components/modals/SummaryModal';
 import { TelemetryDock } from './components/TelemetryDock';
 import { ActiveToolId, SaveStatus, TopBar } from './components/TopBar';
 import { Viewport3D, Viewport3DHandle } from './components/Viewport3D';
-import { loadWorkspace, saveWorkspace, StorageBackend } from './db/rackvolDb';
+import {
+  loadWorkspace,
+  sanitizeWorkspace,
+  saveWorkspace,
+  StorageBackend,
+} from './db/rackvolDb';
 import {
   AirflowMode,
   AppPreferences,
@@ -476,6 +481,30 @@ export function App() {
     [showToast]
   );
 
+  const handleRestoreRacks = useCallback(
+    (snapshot: RackItem[]) => {
+      setWorkspace((prev) => ({
+        ...prev,
+        racks: snapshot.map((r) => ({ ...r })),
+      }));
+      showToast('Distribución anterior restaurada.', 'info');
+    },
+    [showToast]
+  );
+
+  const handleImportWorkspace = useCallback(
+    (raw: unknown) => {
+      const next = sanitizeWorkspace(raw);
+      setWorkspace(next);
+      setSelectedRackId(null);
+      setAirflowMode('idle');
+      viewportRef.current?.stopGas();
+      setGasStatus(IDLE_GAS);
+      showToast('Proyecto importado desde JSON y guardado en IndexedDB.', 'success');
+    },
+    [showToast]
+  );
+
   const handleToggleAirflow = useCallback(
     (mode: Exclude<AirflowMode, 'idle'>) => {
       setAirflowMode((cur) => {
@@ -669,8 +698,10 @@ export function App() {
       <LayoutModal
         open={activeModal?.type === 'layout'}
         rackCount={workspace.racks.length}
+        racks={workspace.racks}
         onClose={() => setActiveModal(null)}
         onApply={handleApplyLayout}
+        onRestoreRacks={handleRestoreRacks}
       />
 
       <SimulatorModal
@@ -715,6 +746,7 @@ export function App() {
         onClose={() => setActiveModal(null)}
         onChangePreferences={handleChangePreferences}
         onResetWorkspace={handleResetDefault}
+        onImportWorkspace={handleImportWorkspace}
         onCopied={handleCopied}
       />
 

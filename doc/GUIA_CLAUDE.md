@@ -1,0 +1,75 @@
+# Guía para Continuar el Desarrollo con Claude
+
+Checklist operativo para que futuras sesiones mantengan consistencia, velocidad y calidad técnica.
+
+---
+
+## 1. Decisiones de producto que deben respetarse
+
+- **Barra superior (`TopBar.tsx`):** **UNA sola fila simple** en formato **carrusel táctil y arrastrable**, **sin nombre del proyecto (`RackVol`)**, sin segunda fila de pestañas, sin flechas laterales y sin botón de `Menú` que duplique opciones. (El usuario rechazó explícitamente complicar la cabecera.)
+- **Panel inferior (`TelemetryDock.tsx`):** siempre arrastrable/ocultable; en estado oculto conserva `Neto`, `Hp` y `HT~` + botón copiar. En pantallas bajas (`< 480px`) se renderiza como carrusel de chips de una sola fila.
+- **Idioma:** toda la interfaz, etiquetas, errores, documentación y comentarios técnicos en **español**.
+- **Rigor de dominio:** mantener siempre visibles las advertencias de que *Hold Time*, plano neutro, sobrepresión pico y `PRV` son estimaciones educativas/screening (no sustituyen **FanTestic Integrity**, listados UL/FM ni al **AHJ**), y distinguir visualmente datos `DEMO` vs `MANUAL`.
+
+---
+
+## 2. Puntos clave e invariantes técnicos
+
+1. **Coordenadas 2D ↔ 3D:** `getAxes()` en `src/utils/rackLayout.ts` coincide con `rotation.y = degToRad(rotation)` en Three.js. No cambies el signo de `sin` sin actualizar `rackMesh.ts` y `annotations.ts`.
+2. **Single-file build:** `vite.config.ts` usa `vite-plugin-singlefile`. No agregues assets binarios/imágenes externas que dependan de rutas relativas en `public/` sin evaluar el impacto; las texturas actuales son procedurales (`CanvasTexture`).
+3. **Bundle size:** `dist/index.html` ronda `~1.3 MB` (`~340 kB` gzip) porque incrusta Three.js + React + app. Evita añadir librerías pesadas de gráficos o UI cuando SVG/Tailwind resuelven el caso.
+4. **Limpieza WebGL:** todo `BufferGeometry`, `Material` y `CanvasTexture` nuevo debe registrarse y liberarse en `dispose()`.
+5. **Reconstrucción de `RackVolScene`:** `Viewport3D` mantiene callbacks en `cbRef.current` para montar la escena una sola vez; no agregues dependencias al `useEffect` de creación de escena.
+6. **Sincronización de persistencia:** cuando cambies `WorkspaceState`, actualiza en paralelo `src/types/rackvol.ts` (`createDefault*`) y `src/db/rackvolDb.ts` (`sanitizeWorkspace`).
+7. **Rango de concentraciones:** `designConcPct` en `rackvolDb.ts` debe permanecer amplio (`2..70`) para no truncar halocarbonos ni inertes.
+8. **Tab de `SimulatorModal`:** conservar la sincronización durante render (`if (open !== prevOpen)`) para evitar el parpadeo de 1 frame al abrir directo en `Ensayo`, `Agentes` o `Aprender`.
+
+---
+
+## 3. Deuda técnica y detalles conocidos
+
+- **`tryArrangeSpine` (`src/utils/rackLayout.ts:788`):** adjunta temporalmente `__lx` directamente sobre los objetos `RackItem` de entrada (aunque el array original se copia superficialmente). Conviene refactorizarlo a un `Map<string, number>` local la próxima vez que se edite ese archivo.
+- **Modularización pendiente de archivos grandes:** `RackVolScene.ts` (`~1 294` líneas) y `rackLayout.ts` (`~1 304` líneas) son estables y funcionan bien, pero pueden dividirse (p. ej. `roomGeometry.ts` para paredes/tubería, y `layoutModes.ts` para las 6 modalidades avanzadas) si crecen más.
+- **No hay test runner configurado en `package.json`:** hasta ahora las pruebas unitarias se ejecutaron con `esbuild` → `node` en `/tmp` y las E2E con `playwright-core` en `/tmp/pw`. Si el proyecto sigue creciendo, conviene añadir `vitest` para las utilidades puras (`calculations`, `physics`, `fanTestAnalysis`, `holdTimeModel`, `ventingModel`, `rackLayout`).
+- **Base path en despliegue:** `vite.config.ts` no fija `base` para que `vite build` funcione en previews genéricos; `deploy.sh` pasa `--base=/RackVol/` explícitamente al compilar para GitHub Pages.
+- **Alcance físico pendiente (no implementado aún):**
+  - Conexión directa USB/Bluetooth/Ethernet con manómetros Retrotec `DM32`/`DM32X`.
+  - Curvas reales de *range rings* / *fan pressure* (`PrB`) para calcular `Flow` a partir de presión de ventilador.
+  - Modelo completo de cálculo de pico **negativo** por enfriamiento en halocarbonos y catálogo real de `PRV` por fabricante (FSSA/FIA/VdS).
+  - Generación de reporte PDF/DOCX formateado estilo informe oficial (con firma, n° de serie de equipo y fecha de calibración).
+  - Multi-proyecto en `IndexedDB` (hoy solo hay una clave `active_project`).
+  - Deshacer/rehacer global (`Ctrl+Z`) para movimientos/ediciones de racks, no solo dentro de `LayoutModal`.
+
+---
+
+## 4. Recetas rápidas de extensión
+
+### A. Agregar un nuevo agente limpio (inerte o halocarbono)
+1. Añade el ID al union `GasAgent` y su ficha `GasAgentSpec` en `GAS_AGENTS` (`src/types/rackvol.ts`).
+2. Si es halocarbono, define `vaporK1`, `vaporK2`, `liquidDensityKgM3`, `classAConcPct/B/C`.
+3. `rackvolDb.ts` (`VALID_AGENTS`), `RoomModal.tsx`, `AgentsTab.tsx`, `SummaryModal.tsx`, `calculations.ts` y `inertGasSim.ts` (color + opacidad) lo adoptan automáticamente.
+4. Verifica con `npx tsc --noEmit` y prueba `computeGasSizing` + `wide <= sharp` en `holdTimeModel`.
+
+### B. Agregar una nueva modalidad de ordenamiento de racks
+1. Añade el ID a `LayoutMode` en `src/types/rackvol.ts` (y campos en `LayoutOptions` si requiere parámetros).
+2. Implementa `tryArrange<Nombre>` en `src/utils/rackLayout.ts`, añádelo a `modeLabel` y al `if/else` de `arrangeRacks()`.
+3. Añade la tarjeta (`ADVANCED_MODES`), el icono SVG en `ModeGlyph` y el mini-plano en `LayoutPreview` (`src/components/modals/LayoutModal.tsx`).
+4. Prueba con 1, 6, 14 y 24 racks (tamaños mixtos) verificando `verifyNoCollisions(res.racks, room)`.
+
+### C. Agregar un nuevo caso práctico, pregunta de quiz o término de glosario
+1. Edita únicamente `src/data/trainingData.ts` (`TRAINING_SCENARIOS`, `QUIZ_QUESTIONS`, `GLOSSARY_ITEMS`).
+2. Si el caso debe abrir una pestaña distinta a `fantest`, revisa `handleLoadScenario` en `src/components/modals/SimulatorModal.tsx`.
+
+### D. Agregar un campo nuevo a `FanTestConfig`
+1. Declara el campo y su default en `src/types/rackvol.ts`.
+2. Añade saneamiento/rango en `sanitizeWorkspace()` (`src/db/rackvolDb.ts`).
+3. Conéctalo a la UI correspondiente y, si es relevante para el técnico, inclúyelo en `buildTextReport`/`buildTsvReport` (`calculations.ts`) y `SummaryModal.tsx`.
+
+---
+
+## 5. Flujo de verificación recomendado tras cada cambio
+
+1. `npx tsc --noEmit && npm run build`
+2. Pruebas de lógica pura (física/layouts/parser) con `esbuild` + `node`.
+3. Prueba visual/funcional en Chromium headless en escritorio (`1280×720`) y móvil vertical (`390×844` / `280×653`), revisando `0` errores de consola y `0` overflow horizontal.
+4. Actualizar `README.md` y el archivo pertinente en `doc/` si cambia un modelo, esquema o comportamiento visible.

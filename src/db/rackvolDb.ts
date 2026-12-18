@@ -43,7 +43,7 @@ const VALID_INTEGRITY_STANDARDS: IntegrityStandard[] = ['nfpa2001', 'iso14520'];
 const VALID_HOLD_MODELS: HoldModel[] = ['sharp', 'wide', 'continuous'];
 const VALID_FAN_DIRECTIONS: FanTestDirection[] = ['pressurize', 'depressurize'];
 
-function sanitizeWorkspace(raw: unknown): WorkspaceState {
+export function sanitizeWorkspace(raw: unknown): WorkspaceState {
   const def = createDefaultWorkspace();
   if (!raw || typeof raw !== 'object') return def;
   const obj = raw as Partial<WorkspaceState>;

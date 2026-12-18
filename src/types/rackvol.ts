@@ -1,6 +1,16 @@
 export type WallSide = 'north' | 'south' | 'east' | 'west';
 
-export type LayoutMode = 'rows' | 'columns' | 'grid' | 'random';
+export type LayoutMode =
+  | 'rows'
+  | 'columns'
+  | 'grid'
+  | 'random'
+  | 'perimeter'
+  | 'spine'
+  | 'staggered'
+  | 'diagonal'
+  | 'islands'
+  | 'compact';
 
 export type AgentCategory = 'inert' | 'halocarbon';
 
@@ -207,6 +217,10 @@ export interface LayoutOptions {
   gap: number;
   aisle: number;
   respectDoor: boolean;
+  /** Número máximo de racks por isla (modo 'islands', 4–9). */
+  islandSize?: number;
+  /** Ángulo de inclinación en grados para el modo 'diagonal' (p. ej. ±30 o ±45). */
+  diagonalAngleDeg?: number;
 }
 
 export const ROOM_LIMITS = {

@@ -699,6 +699,449 @@ function tryArrangeRandom(
   return null;
 }
 
+/**
+ * Escalonada: filas horizontales con las filas impares desplazadas media celda,
+ * evitando que los pasillos queden en línea recta (mejor visión / flujo de aire).
+ */
+function tryArrangeStaggered(
+  racks: RackItem[],
+  room: RoomConfig,
+  gap: number,
+  aisle: number,
+  margin: number,
+  doorRect: Rect2D | null
+): RackItem[] | null {
+  const base = tryArrangeRows(racks, room, gap, aisle, margin, doorRect);
+  if (!base) return null;
+
+  const sorted = [...base].sort((a, b) => a.z - b.z);
+  const rows: RackItem[][] = [];
+  for (const rack of sorted) {
+    const last = rows[rows.length - 1];
+    if (last && Math.abs(last[0].z - rack.z) < 0.08) last.push(rack);
+    else rows.push([rack]);
+  }
+
+  for (let i = 1; i < rows.length; i += 2) {
+    const row = rows[i];
+    const others = base.filter((r) => !row.includes(r));
+    const pitch = row.reduce((s, r) => s + r.width + gap, 0) / row.length;
+    const shiftMag = Math.max(0.06, Math.min(pitch * 0.5, 0.42));
+
+    for (const dir of [1, -1]) {
+      const dx = dir * shiftMag;
+      const shifted = row.map((r) => ({ ...r, x: roundTo(r.x + dx, 2) }));
+      const valid = shifted.every((c) => {
+        if (!isRectInsideRoom(c, room, margin)) return false;
+        const colleagues = shifted.filter((o) => o.id !== c.id);
+        return !hasAnyCollision(c, [...others, ...colleagues], MIN_RACK_GAP, doorRect);
+      });
+      if (valid) {
+        for (const s of shifted) {
+          const idx = base.findIndex((r) => r.id === s.id);
+          if (idx >= 0) base[idx] = s;
+        }
+        break;
+      }
+    }
+  }
+
+  return base;
+}
+
+/**
+ * Espina dorsal (pasillo frío/caliente): pares de filas espalda contra espalda
+ * con pasillos amplios entre cada par. Ideal para contención de pasillos.
+ */
+function tryArrangeSpine(
+  racks: RackItem[],
+  room: RoomConfig,
+  gap: number,
+  aisle: number,
+  margin: number,
+  doorRect: Rect2D | null
+): RackItem[] | null {
+  const W = room.width;
+  const L = room.length;
+  const placed: RackItem[] = [];
+  const queue = [...racks];
+  let cursorZ = margin;
+  let guardPairs = 0;
+
+  while (queue.length > 0) {
+    guardPairs++;
+    if (guardPairs > racks.length + 2) return null;
+
+    const rowSets: RackItem[][] = [[], []];
+    const rowRotations = [180, 0]; // fila superior muestra frente al norte; inferior al sur
+    const rowLeftX: number[] = [margin, margin];
+
+    for (let sub = 0; sub < 2; sub++) {
+      let cursorX = margin;
+      for (let k = 0; k < queue.length; ) {
+        const rack = queue[k];
+        if (cursorX + rack.width > W - margin + 1e-5) break;
+        rowSets[sub].push(rack);
+        rowLeftX[sub] = rowLeftX[sub] === margin ? cursorX : rowLeftX[sub];
+        cursorX += rack.width + gap;
+        // Guardar la X izquierda real de cada rack en un mapa temporal
+        (rack as RackItem & { __lx?: number }).__lx = roundTo(cursorX - rack.width - gap, 2);
+        queue.splice(k, 1);
+        if (cursorX > W - margin + 1e-5) break;
+      }
+    }
+
+    if (rowSets[0].length === 0 && rowSets[1].length === 0) return null;
+
+    const maxDepthA = rowSets[0].reduce((m, r) => Math.max(m, r.depth), 0);
+    const maxDepthB = rowSets[1].reduce((m, r) => Math.max(m, r.depth), 0);
+    const zBack = cursorZ + maxDepthA;
+
+    if (zBack + maxDepthB > L - margin + 1e-5) return null;
+
+    const pairPlaced: RackItem[] = [];
+    let pairOk = true;
+    for (let sub = 0; sub < 2 && pairOk; sub++) {
+      for (const r of rowSets[sub]) {
+        const lx = (r as RackItem & { __lx?: number }).__lx;
+        if (lx === undefined) {
+          pairOk = false;
+          break;
+        }
+        const centerZ = sub === 0 ? zBack - r.depth / 2 : zBack + r.depth / 2;
+        const cand: RackItem = {
+          id: r.id,
+          label: r.label,
+          width: r.width,
+          depth: r.depth,
+          height: r.height,
+          x: roundTo(lx + r.width / 2, 2),
+          z: roundTo(centerZ, 2),
+          rotation: rowRotations[sub],
+        };
+        if (
+          !isRectInsideRoom(cand, room, WALL_MARGIN) ||
+          hasAnyCollision(cand, [...placed, ...pairPlaced], MIN_RACK_GAP, doorRect)
+        ) {
+          pairOk = false;
+          break;
+        }
+        pairPlaced.push(cand);
+      }
+    }
+
+    if (!pairOk) {
+      // Devolver los racks al inicio de la cola y abortar; las escalas externas reintentan.
+      return null;
+    }
+
+    placed.push(...pairPlaced);
+    cursorZ = zBack + maxDepthB + aisle;
+    if (cursorZ > L - margin + 1e-5 && queue.length > 0) return null;
+  }
+
+  return placed;
+}
+
+/**
+ * Islas / clústeres: agrupa los racks en bloques de 2 filas espalda contra espalda
+ * (hasta `islandSize` racks) separados por pasillos perimetrales amplios.
+ */
+function tryArrangeIslands(
+  racks: RackItem[],
+  room: RoomConfig,
+  gap: number,
+  aisle: number,
+  margin: number,
+  doorRect: Rect2D | null,
+  islandSize: number
+): RackItem[] | null {
+  const perIsland = Math.max(4, Math.min(9, Math.round(islandSize || 6)));
+  const cols = Math.max(1, Math.ceil(Math.sqrt(perIsland)));
+  const blockRows = Math.max(1, Math.ceil(perIsland / cols));
+  const blockGapX = Math.max(0.45, aisle);
+  const blockGapZ = Math.max(0.45, aisle);
+  const W = room.width;
+  const L = room.length;
+  const usableW = W - margin * 2;
+  const placed: RackItem[] = [];
+
+  let cursorX = margin;
+  let cursorZ = margin;
+  let blockRowMaxD = 0;
+
+  for (let start = 0; start < racks.length; start += perIsland) {
+    const chunk = racks.slice(start, start + perIsland);
+    const maxW = chunk.reduce((m, r) => Math.max(m, r.width), 0);
+    const maxD = chunk.reduce((m, r) => Math.max(m, r.depth), 0);
+    const blockW = cols * maxW + (cols - 1) * gap;
+    const blockD = blockRows * maxD + (blockRows - 1) * gap;
+    if (blockW > usableW + 1e-5 || blockD > L - margin * 2 + 1e-5) return null;
+
+    if (cursorX + blockW > W - margin + 1e-5) {
+      if (cursorX === margin) return null;
+      cursorX = margin;
+      cursorZ += blockRowMaxD + blockGapZ;
+      blockRowMaxD = 0;
+    }
+    if (cursorZ + blockD > L - margin + 1e-5) return null;
+
+    for (let i = 0; i < chunk.length; i++) {
+      const r = chunk[i];
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      const cand: RackItem = {
+        id: r.id,
+        label: r.label,
+        width: r.width,
+        depth: r.depth,
+        height: r.height,
+        x: roundTo(cursorX + col * (maxW + gap) + maxW / 2, 2),
+        z: roundTo(cursorZ + row * (maxD + gap) + maxD / 2, 2),
+        rotation: row % 2 === 0 ? 0 : 180,
+      };
+      if (
+        !isRectInsideRoom(cand, room, WALL_MARGIN) ||
+        hasAnyCollision(cand, placed, MIN_RACK_GAP, doorRect)
+      ) {
+        return null;
+      }
+      placed.push(cand);
+    }
+
+    cursorX += blockW + blockGapX;
+    blockRowMaxD = Math.max(blockRowMaxD, blockD);
+  }
+
+  return placed;
+}
+
+/**
+ * Perimetral (en U / anillo): coloca los racks con su espalda contra las paredes
+ * y el frente hacia el interior, liberando el centro de la sala.
+ */
+function tryArrangePerimeter(
+  racks: RackItem[],
+  room: RoomConfig,
+  gap: number,
+  margin: number,
+  doorRect: Rect2D | null
+): RackItem[] | null {
+  const W = room.width;
+  const L = room.length;
+  const placed: RackItem[] = [];
+  let idx = 0;
+
+  const tryWall = (
+    rotation: number,
+    alongX: boolean,
+    forward: boolean,
+    fixedCoord: (depth: number) => number,
+    length: number
+  ) => {
+    let cursor = forward ? margin : length - margin;
+    while (idx < racks.length) {
+      const r = racks[idx];
+      const span = r.width + gap;
+      if (forward) {
+        if (cursor + r.width > length - margin + 1e-5) break;
+      } else if (cursor - r.width < margin - 1e-5) {
+        break;
+      }
+
+      const centerAlong = forward ? cursor + r.width / 2 : cursor - r.width / 2;
+      const cand: RackItem = {
+        id: r.id,
+        label: r.label,
+        width: r.width,
+        depth: r.depth,
+        height: r.height,
+        x: roundTo(alongX ? centerAlong : fixedCoord(r.depth), 2),
+        z: roundTo(alongX ? fixedCoord(r.depth) : centerAlong, 2),
+        rotation,
+      };
+      if (
+        isRectInsideRoom(cand, room, WALL_MARGIN) &&
+        !hasAnyCollision(cand, placed, MIN_RACK_GAP, doorRect)
+      ) {
+        placed.push(cand);
+        idx++;
+        cursor = forward ? cursor + span : cursor - span;
+      } else {
+        // Avanzar en pequeños pasos hasta superar el obstáculo (p. ej. vano de puerta)
+        cursor = forward ? cursor + 0.1 : cursor - 0.1;
+      }
+    }
+  };
+
+  // Norte: frente +Z; Este: frente -X; Sur: frente -Z; Oeste: frente +X (recorrido horario)
+  tryWall(0, true, true, (d) => margin + d / 2, W);
+  tryWall(270, false, true, (d) => W - margin - d / 2, L);
+  tryWall(180, true, false, (d) => L - margin - d / 2, W);
+  tryWall(90, false, false, (d) => margin + d / 2, L);
+
+  return idx === racks.length ? placed : null;
+}
+
+/**
+ * Diagonal: malla de racks inclinados un ángulo fijo (p. ej. ±30°/±45°), con
+ * pasillos paralelos inclinados. Prueba distintas columnas hasta encajar el bloque.
+ */
+function tryArrangeDiagonal(
+  racks: RackItem[],
+  room: RoomConfig,
+  gap: number,
+  aisle: number,
+  margin: number,
+  doorRect: Rect2D | null,
+  angleDeg: number
+): RackItem[] | null {
+  const n = racks.length;
+  const W = room.width;
+  const L = room.length;
+  const alpha = (angleDeg * Math.PI) / 180;
+  const cosA = Math.cos(alpha);
+  const sinA = Math.sin(alpha);
+  const u = { x: cosA, z: -sinA }; // eje local X en el plano XZ
+  const v = { x: sinA, z: cosA }; // eje local Z (frente) en el plano XZ
+  const maxW = racks.reduce((m, r) => Math.max(m, r.width), 0);
+  const maxD = racks.reduce((m, r) => Math.max(m, r.depth), 0);
+  const pitchX = maxW + gap;
+  const pitchZ = maxD + Math.max(gap, aisle * 0.8);
+
+  const colsOrder = Array.from({ length: n }, (_, i) => i + 1).sort(
+    (a, b) => Math.abs(a - Math.sqrt(n)) - Math.abs(b - Math.sqrt(n))
+  );
+
+  for (const cols of colsOrder) {
+    const rows = Math.ceil(n / cols);
+    const offsets = racks.map((_, i) => {
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      const lx = (col - (cols - 1) / 2) * pitchX;
+      const lz = (row - (rows - 1) / 2) * pitchZ;
+      return { dx: u.x * lx + v.x * lz, dz: u.z * lx + v.z * lz };
+    });
+
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    racks.forEach((r, i) => {
+      const half = getRectAABBHalfExtents({ width: r.width, depth: r.depth, rotation: angleDeg });
+      minX = Math.min(minX, offsets[i].dx - half.x);
+      maxX = Math.max(maxX, offsets[i].dx + half.x);
+      minZ = Math.min(minZ, offsets[i].dz - half.z);
+      maxZ = Math.max(maxZ, offsets[i].dz + half.z);
+    });
+
+    const gridW = maxX - minX;
+    const gridD = maxZ - minZ;
+    if (gridW > W - 2 * margin + 1e-5 || gridD > L - 2 * margin + 1e-5) continue;
+
+    const slackX = Math.max(0, (W - gridW) / 2 - margin);
+    const slackZ = Math.max(0, (L - gridD) / 2 - margin);
+    const baseCx = W / 2 - (minX + maxX) / 2;
+    const baseCz = L / 2 - (minZ + maxZ) / 2;
+
+    const shifts: Array<{ sx: number; sz: number }> = [];
+    for (const fx of [-1, 0, 1]) {
+      for (const fz of [-1, 0, 1]) {
+        shifts.push({ sx: fx * slackX, sz: fz * slackZ });
+      }
+    }
+    shifts.sort((a, b) => Math.hypot(a.sx, a.sz) - Math.hypot(b.sx, b.sz));
+
+    for (const shift of shifts) {
+      const cands: RackItem[] = racks.map((r, i) => ({
+        ...r,
+        x: roundTo(offsets[i].dx + baseCx + shift.sx, 2),
+        z: roundTo(offsets[i].dz + baseCz + shift.sz, 2),
+        rotation: normalizeAngle(angleDeg),
+      }));
+
+      let ok = true;
+      for (let i = 0; i < cands.length && ok; i++) {
+        const c = cands[i];
+        if (!isRectInsideRoom(c, room, WALL_MARGIN)) {
+          ok = false;
+          break;
+        }
+        if (doorRect && doRectsCollide(c, doorRect, 0)) {
+          ok = false;
+          break;
+        }
+        for (let j = i + 1; j < cands.length; j++) {
+          if (doRectsCollide(c, cands[j], MIN_RACK_GAP)) {
+            ok = false;
+            break;
+          }
+        }
+      }
+
+      if (ok) return cands;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Compacta / máxima densidad: malla uniforme apretada (separación mínima) con
+ * orientación 0° o 90°; elige la variante que ocupe menos fondo útil.
+ */
+function tryArrangeCompact(
+  racks: RackItem[],
+  room: RoomConfig,
+  gap: number,
+  margin: number,
+  doorRect: Rect2D | null
+): RackItem[] | null {
+  const usableW = room.width - margin * 2 + 1e-5;
+  const usableL = room.length - margin * 2 + 1e-5;
+
+  const runGrid = (rot: 0 | 90): RackItem[] | null => {
+    const isRot = rot === 90;
+    const maxW = racks.reduce((m, r) => Math.max(m, isRot ? r.depth : r.width), 0);
+    const maxD = racks.reduce((m, r) => Math.max(m, isRot ? r.width : r.depth), 0);
+    if (maxW > usableW || maxD > usableL) return null;
+    const cols = Math.max(1, Math.floor((usableW + gap + 1e-5) / (maxW + gap)));
+    const rows = Math.max(1, Math.floor((usableL + gap + 1e-5) / (maxD + gap)));
+    if (cols * rows < racks.length) return null;
+
+    const placed: RackItem[] = [];
+    let idx = 0;
+    for (let rr = 0; rr < rows && idx < racks.length; rr++) {
+      for (let cc = 0; cc < cols && idx < racks.length; cc++) {
+        const r = racks[idx];
+        const cand: RackItem = {
+          ...r,
+          x: roundTo(margin + cc * (maxW + gap) + maxW / 2, 2),
+          z: roundTo(margin + rr * (maxD + gap) + maxD / 2, 2),
+          rotation: rot,
+        };
+        if (
+          !isRectInsideRoom(cand, room, WALL_MARGIN) ||
+          hasAnyCollision(cand, placed, MIN_RACK_GAP, doorRect)
+        ) {
+          return null;
+        }
+        placed.push(cand);
+        idx++;
+      }
+    }
+    return idx === racks.length ? placed : null;
+  };
+
+  const a = runGrid(0);
+  const b = runGrid(90);
+  if (!a) return b;
+  if (!b) return a;
+  const depthA = Math.max(...a.map((r) => r.z + r.depth / 2));
+  const depthB = Math.max(...b.map((r) => r.z + r.depth / 2));
+  return depthB < depthA ? b : a;
+}
+
 export function verifyNoCollisions(racks: RackItem[], room: RoomConfig): boolean {
   for (let i = 0; i < racks.length; i++) {
     if (!isRectInsideRoom(racks[i], room, WALL_MARGIN * 0.5)) return false;
@@ -730,7 +1173,16 @@ export function arrangeRacks(
     columns: 'en columnas',
     grid: 'en cuadrícula',
     random: 'con dispersión aleatoria',
+    perimeter: 'en perímetro (U)',
+    spine: 'en espina dorsal',
+    staggered: 'en filas escalonadas',
+    diagonal: 'en diagonal',
+    islands: 'en islas',
+    compact: 'en formato compacto',
   };
+
+  const islandSize = Math.max(4, Math.min(9, Math.round(options.islandSize ?? 6)));
+  const diagonalAngleDeg = Math.max(15, Math.min(60, options.diagonalAngleDeg ?? 30));
 
   for (const doorDepth of doorModes) {
     const doorRect = doorDepth > 0 ? getDoorClearanceRect(door, room, doorDepth) : null;
@@ -749,6 +1201,27 @@ export function arrangeRacks(
         const gridGapX = Math.max(MIN_RACK_GAP, roundTo(Math.max(baseGap, 0.35) * s, 2));
         const gridGapZ = Math.max(MIN_RACK_GAP, roundTo(Math.max(baseGap, 0.5) * s, 2));
         result = tryArrangeGrid(racks, room, gridGapX, gridGapZ, margin, doorRect);
+      } else if (mode === 'perimeter') {
+        result = tryArrangePerimeter(racks, room, gap, margin, doorRect);
+      } else if (mode === 'spine') {
+        result = tryArrangeSpine(racks, room, gap, aisle, margin, doorRect);
+      } else if (mode === 'staggered') {
+        result = tryArrangeStaggered(racks, room, gap, aisle, margin, doorRect);
+      } else if (mode === 'diagonal') {
+        result = tryArrangeDiagonal(racks, room, gap, aisle, margin, doorRect, diagonalAngleDeg);
+      } else if (mode === 'islands') {
+        result = tryArrangeIslands(racks, room, gap, aisle, margin, doorRect, islandSize);
+        // Búsqueda automática del tamaño de isla si el solicitado no encaja
+        if (!result) {
+          for (const candidateSize of [4, 5, 6, 8, 9]) {
+            if (candidateSize === islandSize) continue;
+            result = tryArrangeIslands(racks, room, gap, aisle, margin, doorRect, candidateSize);
+            if (result) break;
+          }
+        }
+      } else if (mode === 'compact') {
+        const tightGap = Math.max(MIN_RACK_GAP, roundTo(0.08 * s + MIN_RACK_GAP * (1 - s), 2));
+        result = tryArrangeCompact(racks, room, tightGap, margin, doorRect);
       } else {
         const randGap = Math.max(MIN_RACK_GAP, roundTo(Math.max(baseGap, 0.35) * s, 2));
         result = tryArrangeRandom(racks, room, randGap, margin, doorRect);
@@ -768,15 +1241,15 @@ export function arrangeRacks(
     }
   }
 
-  // Respaldo de empaquetado compacto para cuadrícula con tamaños muy heterogéneos
-  if (mode === 'grid') {
+  // Respaldo: si la modalidad solicitada no cabe con sus pasillos, se intenta filas compactas
+  if (mode !== 'rows') {
     const fallback = tryArrangeRows(racks, room, MIN_RACK_GAP, MIN_RACK_GAP + 0.04, WALL_MARGIN, null);
     if (fallback && verifyNoCollisions(fallback, room)) {
       return {
         racks: fallback.map((r) => ({ ...r, rotation: 0 })),
         success: true,
         relaxed: true,
-        message: 'Racks ordenados en cuadrícula compacta para ajustarse al recinto sin colisiones.',
+        message: `No hubo espacio para "${modeLabel[mode]}" con sus pasillos; se aplicó una distribución compacta en filas sin colisiones.`,
       };
     }
   }
