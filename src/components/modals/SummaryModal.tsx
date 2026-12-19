@@ -4,6 +4,7 @@ import {
   AGENT_CATEGORY_META,
   getGasAgentSpec,
   INTEGRITY_STANDARD_META,
+  ProjectMetadata,
   RoomMetrics,
   WALL_META,
   WorkspaceState,
@@ -28,6 +29,7 @@ interface SummaryModalProps {
   metrics: RoomMetrics;
   onClose: () => void;
   onCopied: (label: string, value: string) => void;
+  onChangeProject: (next: ProjectMetadata) => void;
 }
 
 export const SummaryModal: React.FC<SummaryModalProps> = ({
@@ -36,8 +38,9 @@ export const SummaryModal: React.FC<SummaryModalProps> = ({
   metrics,
   onClose,
   onCopied,
+  onChangeProject,
 }) => {
-  const { room, environment, door, racks, gasAgent } = state;
+  const { room, environment, door, racks, gasAgent, project } = state;
   const spec = getGasAgentSpec(gasAgent);
   const ftRes = computeFanTestResults(room, metrics, environment, state.fanTest, gasAgent);
   const maxEla = solveMaxAllowableEla10(
@@ -235,6 +238,123 @@ export const SummaryModal: React.FC<SummaryModalProps> = ({
             para transcribirlas en FanTestic; las lecturas DEMO se excluyen.
           </p>
         </div>
+
+        <div className="pt-0.5">
+          <div className="text-[11px] font-semibold text-emerald-900 dark:text-emerald-200">
+            Datos del proyecto para el traspaso
+          </div>
+          <div className="mt-1.5 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+            <label className="text-[10px] text-emerald-900/85 dark:text-emerald-200/85 space-y-0.5">
+              <span>Building description</span>
+              <input
+                type="text"
+                value={project.buildingDescription}
+                onChange={(e) => onChangeProject({ ...project, buildingDescription: e.target.value })}
+                maxLength={160}
+                placeholder="Edificio o área"
+                className="w-full h-7 px-2 rounded-md border border-emerald-200 dark:border-emerald-800 bg-white dark:bg-slate-900 text-[11px] text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+              />
+            </label>
+            <label className="text-[10px] text-emerald-900/85 dark:text-emerald-200/85 space-y-0.5">
+              <span>Building Address</span>
+              <input
+                type="text"
+                value={project.buildingAddress}
+                onChange={(e) => onChangeProject({ ...project, buildingAddress: e.target.value })}
+                maxLength={200}
+                placeholder="Dirección del sitio"
+                className="w-full h-7 px-2 rounded-md border border-emerald-200 dark:border-emerald-800 bg-white dark:bg-slate-900 text-[11px] text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+              />
+            </label>
+            <label className="text-[10px] text-emerald-900/85 dark:text-emerald-200/85 space-y-0.5">
+              <span>Customer details</span>
+              <input
+                type="text"
+                value={project.customerDetails}
+                onChange={(e) => onChangeProject({ ...project, customerDetails: e.target.value })}
+                maxLength={160}
+                placeholder="Cliente / contacto"
+                className="w-full h-7 px-2 rounded-md border border-emerald-200 dark:border-emerald-800 bg-white dark:bg-slate-900 text-[11px] text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+              />
+            </label>
+            <label className="text-[10px] text-emerald-900/85 dark:text-emerald-200/85 space-y-0.5">
+              <span>Operador</span>
+              <input
+                type="text"
+                value={project.operatorName}
+                onChange={(e) => onChangeProject({ ...project, operatorName: e.target.value })}
+                maxLength={120}
+                placeholder="Nombre del operador"
+                className="w-full h-7 px-2 rounded-md border border-emerald-200 dark:border-emerald-800 bg-white dark:bg-slate-900 text-[11px] text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+              />
+            </label>
+            <label className="text-[10px] text-emerald-900/85 dark:text-emerald-200/85 space-y-0.5">
+              <span>Fecha/hora del ensayo</span>
+              <input
+                type="datetime-local"
+                value={project.testDateTime}
+                onChange={(e) => onChangeProject({ ...project, testDateTime: e.target.value })}
+                className="w-full h-7 px-2 rounded-md border border-emerald-200 dark:border-emerald-800 bg-white dark:bg-slate-900 text-[11px] text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+              />
+            </label>
+            <label className="text-[10px] text-emerald-900/85 dark:text-emerald-200/85 space-y-0.5">
+              <span>Ubicación del operador</span>
+              <select
+                value={project.operatorLocation}
+                onChange={(e) =>
+                  onChangeProject({
+                    ...project,
+                    operatorLocation: e.target.value as ProjectMetadata['operatorLocation'],
+                  })
+                }
+                className="w-full h-7 px-1.5 rounded-md border border-emerald-200 dark:border-emerald-800 bg-white dark:bg-slate-900 text-[11px] text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+              >
+                <option value="">Confirmar en campo</option>
+                <option value="inside">Dentro del recinto</option>
+                <option value="outside">Fuera del recinto</option>
+              </select>
+            </label>
+            <label className="text-[10px] text-emerald-900/85 dark:text-emerald-200/85 space-y-0.5">
+              <span>Maximum flooded volume (base)</span>
+              <select
+                value={project.floodedVolumeBasis}
+                onChange={(e) =>
+                  onChangeProject({
+                    ...project,
+                    floodedVolumeBasis: e.target.value as ProjectMetadata['floodedVolumeBasis'],
+                  })
+                }
+                className="w-full h-7 px-1.5 rounded-md border border-emerald-200 dark:border-emerald-800 bg-white dark:bg-slate-900 text-[11px] text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+              >
+                <option value="protectedNet">Volumen neto protegido</option>
+                <option value="net">Volumen neto total</option>
+                <option value="gross">Volumen bruto total</option>
+              </select>
+            </label>
+            <label className="text-[10px] text-emerald-900/85 dark:text-emerald-200/85 space-y-0.5">
+              <span>Método de hold en FanTestic</span>
+              <select
+                value={project.fanTesticHoldCalculation}
+                onChange={(e) =>
+                  onChangeProject({
+                    ...project,
+                    fanTesticHoldCalculation: e.target.value as ProjectMetadata['fanTesticHoldCalculation'],
+                  })
+                }
+                className="w-full h-7 px-1.5 rounded-md border border-emerald-200 dark:border-emerald-800 bg-white dark:bg-slate-900 text-[11px] text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+              >
+                <option value="auto">Automático (según modelo de RackVol)</option>
+                <option value="continuous">Continuous Mixing</option>
+                <option value="descending">Descending Interface</option>
+                <option value="extended">Extended Discharge</option>
+              </select>
+            </label>
+          </div>
+          <p className="mt-1 text-[9.5px] text-emerald-900/70 dark:text-emerald-200/70">
+            Estos datos se guardan en el proyecto local y alimentan la guía, el JSON y la ficha.
+          </p>
+        </div>
+
         <div className="flex flex-wrap gap-1.5">
           <button
             type="button"

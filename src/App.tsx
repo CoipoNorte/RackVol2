@@ -31,6 +31,7 @@ import {
   getGasAgentSpec,
   LayoutMode,
   LayoutOptions,
+  ProjectMetadata,
   RackDimensions,
   RackItem,
   RoomConfig,
@@ -279,6 +280,10 @@ export function App() {
 
   const handleChangeAgent = useCallback((agent: GasAgent) => {
     setWorkspace((prev) => ({ ...prev, gasAgent: agent }));
+  }, []);
+
+  const handleChangeProject = useCallback((next: ProjectMetadata) => {
+    setWorkspace((prev) => ({ ...prev, project: next }));
   }, []);
 
   const handleLoadScenario = useCallback(
@@ -776,6 +781,7 @@ export function App() {
         metrics={metrics}
         onClose={() => setActiveModal(null)}
         onCopied={handleCopied}
+        onChangeProject={handleChangeProject}
       />
 
       <SettingsModal

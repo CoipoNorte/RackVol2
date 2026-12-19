@@ -27,13 +27,26 @@ interface WorkspaceState {
   gasAgent: GasAgent;            // uno de los 10 IDs en GAS_AGENTS
   preferences: AppPreferences;   // tema, capas, dockMetrics, help, keyboard, placement
   fanTest: FanTestConfig;
+  project: ProjectMetadata;      // edificio, dirección, cliente, operador, fecha/hora, ubicación, base de volumen y método de hold
   updatedAt: string;             // ISO timestamp
 }
 ```
 
 ### Migración v2 → v3
-- `sanitizeWorkspace()` completa los campos ausentes con `createDefaultRoomFeatures()` y `createDefaultPreferences()`, por lo que los respaldos `.json` y datos de IndexedDB de la versión 2 se cargan sin perder sala, racks, puerta, gas, preferencias existentes ni `fanTest`.
+- `sanitizeWorkspace()` completa los campos ausentes con `createDefaultRoomFeatures()`, `createDefaultPreferences()` y `createDefaultProjectMetadata()`, por lo que los respaldos `.json` y datos de IndexedDB de la versión 2 (o v3 previos sin `project`) se cargan sin perder sala, racks, puerta, gas, preferencias existentes ni `fanTest`.
 - Restricciones de arrays: hasta `24` ventanas, `48` fugas, `16` equipos HVAC y `12` PRV (`ROOM_FEATURE_LIMITS` en `src/types/rackvol.ts`); los IDs duplicados se renombran automáticamente.
+
+### `ProjectMetadata` (v3)
+| Campo | Saneado (`rackvolDb.ts`) | Default | Uso |
+| --- | --- | --- | --- |
+| `buildingDescription` | texto `trim`, máx. `160` | `''` | `Building description` en FanTestic. |
+| `buildingAddress` | texto `trim`, máx. `200` | `''` | `Building Address`. |
+| `customerDetails` | texto `trim`, máx. `160` | `''` | `Customer details`. |
+| `operatorName` | texto `trim`, máx. `120` | `''` | Operador del ensayo. |
+| `testDateTime` | `YYYY-MM-DDTHH:mm` o `''` | `''` | Fecha/hora local del ensayo. |
+| `operatorLocation` | `'' \| 'inside' \| 'outside'` | `''` | Ubicación del operador en el ensayo (afecta la interpretación del signo de presión). |
+| `floodedVolumeBasis` | `'protectedNet' \| 'net' \| 'gross'` | `'protectedNet'` | Base de `Maximum flooded volume`. |
+| `fanTesticHoldCalculation` | `'auto' \| 'continuous' \| 'descending' \| 'extended'` | `'auto'` | Método de hold en FanTestic; `auto` deriva de `fanTest.holdModel`. |
 
 ### `RoomFeaturesConfig` (v3)
 - `falseCeiling`: `{ enabled, height, includePlenumVolume }` — cara inferior sobre piso terminado.
@@ -96,5 +109,6 @@ interface WorkspaceState {
 3. **Ficha técnica (`SummaryModal.tsx` / `calculations.ts`):**
    - Texto plano, TSV para Excel/Sheets y JSON completo; incluye métricas de plenums, altura útil/protegida efectiva y advertencias de estructura.
 4. **Traspaso FanTestic Integrity (`src/utils/fantestic.ts` / `SummaryModal.tsx`):**
-   - Guía de campos en texto plano (copiar/`.txt`), JSON estructurado `rackvol-fantestic-handoff/1` (`.json`) y CSV de lecturas Q-P `direction, induced_pressure_Pa, flow_m3h` con signo FanTestic (solo `source: 'manual'`; las DEMO se excluyen).
+   - Guía de campos en texto plano (copiar/`.txt`), JSON estructurado `rackvol-fantestic-handoff/2` (`.json`) y CSV de lecturas Q-P `direction, induced_pressure_Pa, flow_m3h` con signo FanTestic (solo `source: 'manual'`; las DEMO se excluyen).
+   - El handoff incluye los metadatos de `state.project`: edificio/dirección/cliente, operador, fecha/hora, ubicación del operador, base de `Maximum flooded volume` y método de hold (`holdCalculationMethod`/`holdCalculationSource`).
    - **No** genera `.fxml`; el archivo de ensayo debe crearlo y guardarlo FanTestic Integrity.

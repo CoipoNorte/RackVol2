@@ -6,7 +6,8 @@ App web 3D (React 19 + TypeScript + Vite 7 + Three.js + Tailwind v4) para calcul
 
 ```bash
 npm run dev            # Vite dev server
-npx tsc --noEmit       # Typecheck; no existe script "typecheck" ni lint ni tests
+npx tsc --noEmit       # Typecheck estricto
+npm test               # Pruebas de lógica pura (tests/logic.test.ts → esbuild + node --test)
 npm run build          # vite build → dist/index.html (bundle único)
 npm run preview        # Sirve el build
 ./deploy.sh "msg"      # tsc + vite build --base=/RackVol2/ + commit + push forzado + gh-pages forzado
@@ -15,9 +16,9 @@ npm run preview        # Sirve el build
 
 - **REGLA OBLIGATORIA:** todo cambio debe cerrarse ejecutando `./deploy.sh "mensaje"` (o `--deploy-only` si no hay cambios de código). El usuario trabaja sin pruebas locales: el push forzado a `origin/<rama>` y el despliegue forzado a `gh-pages` son la vía de verificación y publicación. No des una tarea por terminada sin desplegar.
 
-- **No hay test runner, lint ni formatter configurados.** Verificación mínima: `npx tsc --noEmit && npm run build` + prueba manual en navegador (`doc/GUIA_CLAUDE.md` §5). Para lógica pura se hicieron pruebas ad hoc con `esbuild` + `node` (no hay carpeta de tests).
-- `tsconfig.json` es estricto con `noUnusedLocals` y `noUnusedParameters`; `@/*` → `src/*` (definido en `tsconfig.json` y `vite.config.ts`).
-- `deploy.sh` es la fuente de verdad del despliegue: repo `CoipoNorte/RackVol2.git`, `--base=/RackVol2/`, bitácora `gh-pages`. Fuerza el push de la rama fuente con `git push --force -u origin <rama>` y fuerza la publicación con `gh-pages --no-history` (push forzado de un commit huérfano). **Ojo:** `README.md` y `doc/` todavía citan `RackVol.git` y `--base=/RackVol/` (versión v1); no los sigas para el deploy. `deploy.sh` hace `git add -A` sobre el árbol de trabajo actual.
+- **No hay lint ni formatter configurados.** Verificación mínima: `npx tsc --noEmit && npm test && npm run build` + prueba manual en navegador (`doc/GUIA_CLAUDE.md` §5). Las pruebas puras viven en `tests/logic.test.ts` y se ejecutan con `esbuild` + `node --test`; CI en `.github/workflows/ci.yml`.
+- `tsconfig.json` es estricto con `noUnusedLocals` y `noUnusedParameters`; `@/*` → `src/*` (definido en `tsconfig.json` y `vite.config.ts`); incluye `src`, `tests` y `vite.config.ts`.
+- `deploy.sh` es la fuente de verdad del despliegue: repo `CoipoNorte/RackVol2.git`, `--base=/RackVol2/`, bitácora `gh-pages`. Fuerza el push de la rama fuente con `git push --force -u origin <rama>` y fuerza la publicación con `gh-pages --no-history` (push forzado de un commit huérfano). `README.md`, `doc/INDEX.md` y `doc/GUIA_CLAUDE.md` ya reflejan `RackVol2` y `--base=/RackVol2/`. `deploy.sh` hace `git add -A` sobre el árbol de trabajo actual.
 - Ramas: `main` (código) y `gh-pages` (build publicado).
 
 ## Documentación interna (`doc/`)
@@ -27,14 +28,15 @@ Antes de tocar dominio/3D/UI, lee `doc/INDEX.md` y el doc relevante:
 - `doc/ARQUITECTURA.md`: mapa de módulos (~11k líneas TS/TSX), flujo de estado, modales, responsive.
 - `doc/MODELOS_Y_FORMULAS.md`: ecuaciones exactas de cálculos, agentes y Fan Test.
 - `doc/ESCENA_3D_Y_LAYOUT.md`: convenciones Three.js/SAT/layouts.
-- `doc/DATOS_Y_PERSISTENCIA.md`: `WorkspaceState` v2, IndexedDB y formatos JSON/CSV/TSV.
+- `doc/DATOS_Y_PERSISTENCIA.md`: `WorkspaceState` v3 (`features`, `project`, `preferences`), IndexedDB y formatos JSON/CSV/TSV + traspaso FanTestic.
 
 ## Quirks de arquitectura que no son obvios
 
 - **Single-file build:** `vite-plugin-singlefile` incrusta todo en `dist/index.html` (~1.3 MB). No añadas assets externos/imágenes en `public/` ni paquetes pesados: las texturas son procedurales (`CanvasTexture` en `src/scene/textures.ts`), los gráficos son SVG propio (`src/components/simulator/Charts.tsx`).
 - **Puente React ↔ Three.js:** `Viewport3D.tsx` instancia `RackVolScene` una sola vez; los callbacks viven en `cbRef`. No agregues dependencias al `useEffect` de creación de escena. Cualquier `BufferGeometry`/`Material`/`CanvasTexture` nuevo debe liberarse en `dispose()`.
 - **Convención de rotación:** `getAxes()` en `src/utils/rackLayout.ts` debe coincidir con `rotation.y = degToRad(rotation)` de Three.js; si cambias el signo de `sin`, actualiza también `src/scene/builders/rackMesh.ts` y `annotations.ts`.
-- **Persistencia:** al cambiar `WorkspaceState` actualiza en paralelo `src/types/rackvol.ts` (`createDefault*`) y `src/db/rackvolDb.ts` (`sanitizeWorkspace`). Almacén: IndexedDB `rackvol_db` / store `workspace` / key `active_project`, con fallback a `localStorage` (`rackvol_workspace_fallback_v1`). `designConcPct` debe seguir admitiendo `2..70`.
+- **Persistencia:** al cambiar `WorkspaceState` actualiza en paralelo `src/types/rackvol.ts` (`createDefault*`) y `src/db/rackvolDb.ts` (`sanitizeWorkspace`). Almacén: IndexedDB `rackvol_db` / store `workspace` / key `active_project`, con fallback a `localStorage` (`rackvol_workspace_fallback_v1`). `designConcPct` debe seguir admitiendo `2..70`. Los metadatos del proyecto viven en `state.project` (`ProjectMetadata`) y alimentan el traspaso a FanTestic.
+- **Traspaso FanTestic:** `src/utils/fantestic.ts` genera guía/JSON `rackvol-fantestic-handoff/2`/CSV solo con lecturas `manual`; nunca fabrica `.fxml` ni sustituye FanTestic/AHJ. Si cambias campos de proyecto o `FanTestConfig` relevantes, actualiza el handoff y sus pruebas en `tests/logic.test.ts`.
 - **Agentes de gas:** el catálogo vive en `GAS_AGENTS` (`src/types/rackvol.ts`); `VALID_AGENTS` en `rackvolDb.ts` se deriva automáticamente. Pasos completos en `doc/GUIA_CLAUDE.md` §4A.
 - **Layouts de racks (10 modalidades):** al añadir una, toca `LayoutMode`/`LayoutOptions` (`src/types/rackvol.ts`), `tryArrange*` + `modeLabel` + `arrangeRacks()` (`src/utils/rackLayout.ts`) y tarjeta/icono/mini-plano en `LayoutModal.tsx`; valida con `verifyNoCollisions(racks, room)`.
 - **Deuda conocida:** `tryArrangeSpine` en `src/utils/rackLayout.ts` escribe temporalmente `__lx` sobre los objetos de entrada; si lo tocas, refactoriza a un `Map` local. `RackVolScene.ts` y `rackLayout.ts` (~1300 líneas cada uno) son candidatos a dividir si crecen.

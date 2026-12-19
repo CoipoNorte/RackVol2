@@ -15,7 +15,7 @@
 | `src/utils/clipboard.ts` | 32 | Copia segura con `navigator.clipboard` y respaldo `textarea` + `execCommand('copy')`. |
 | `src/utils/calculations.ts` | 337 | Volúmenes/áreas (`computeRoomMetrics` con features), redondeo/formato y generadores de reporte texto/TSV. |
 | `src/utils/roomFeatures.ts` | 142 | Agregados y validaciones de cielo/piso falso y elementos avanzados (`computeRoomFeatureSummary`). |
-| `src/utils/fantestic.ts` | ~470 | Traspaso a FanTestic Integrity: guía de campos, JSON `rackvol-fantestic-handoff/1` y CSV de lecturas manuales con signo. |
+| `src/utils/fantestic.ts` | ~540 | Traspaso a FanTestic Integrity: guía de campos, JSON `rackvol-fantestic-handoff/2` (con metadatos `project`) y CSV de lecturas manuales con signo. |
 | `src/utils/fanTestAnalysis.ts` | 494 | Regresión log-log por polaridad, `EqLA₁₀`, `EqLA₁₂₅`, `EfLA₄`, matriz QA, generador de curvas sintéticas y parser CSV/TSV. |
 | `src/utils/holdTimeModel.ts` | 198 | Estimación educativa de *Hold Time* (`sharp`, `wide`, `continuous`). |
 | `src/utils/ventingModel.ts` | 366 | Plano neutro (`H_np`), solver por bisección de `EqLA₁₀` máxima admisible, comparativa de 3 modelos, series de decaimiento y screening de sobrepresión/PRV. |

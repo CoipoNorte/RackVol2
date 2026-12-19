@@ -2,6 +2,7 @@ import {
   AppPreferences,
   createDefaultFanTest,
   createDefaultPreferences,
+  createDefaultProjectMetadata,
   createDefaultRoomFeatures,
   createDefaultWorkspace,
   CylinderSpecId,
@@ -9,6 +10,8 @@ import {
   DockMetricId,
   FanTestDirection,
   FanTestReading,
+  FanTesticHoldCalculation,
+  FloodedVolumeBasis,
   GAS_AGENTS,
   GasAgent,
   HoldModel,
@@ -18,6 +21,8 @@ import {
   LeakProfile,
   LeakSide,
   LeakSurface,
+  OperatorLocation,
+  ProjectMetadata,
   PrvMount,
   RACK_LIMITS,
   RackItem,
@@ -59,6 +64,14 @@ const VALID_HVAC_MOUNTS: HvacMount[] = ['floor', 'ceiling', 'wall'];
 const VALID_LEAK_SURFACES: LeakSurface[] = ['wall', 'ceiling', 'floor'];
 const VALID_LEAK_SIDES: LeakSide[] = ['lower', 'upper'];
 const VALID_PRV_MOUNTS: PrvMount[] = ['wall', 'ceiling'];
+const VALID_OPERATOR_LOCATIONS: OperatorLocation[] = ['', 'inside', 'outside'];
+const VALID_FLOODED_VOLUME_BASES: FloodedVolumeBasis[] = ['protectedNet', 'net', 'gross'];
+const VALID_FANTESTIC_HOLD_CALCS: FanTesticHoldCalculation[] = [
+  'auto',
+  'continuous',
+  'descending',
+  'extended',
+];
 
 function boolOr(value: unknown, fallback: boolean): boolean {
   return typeof value === 'boolean' ? value : fallback;
@@ -518,6 +531,39 @@ export function sanitizeWorkspace(raw: unknown): WorkspaceState {
         : defFt.useProtectedVolume,
   };
 
+  const defProject = createDefaultProjectMetadata();
+  const prRaw = (obj.project && typeof obj.project === 'object'
+    ? obj.project
+    : {}) as Partial<ProjectMetadata>;
+  const cleanText = (value: unknown, maxLen: number): string =>
+    typeof value === 'string' ? value.trim().slice(0, maxLen) : '';
+  const rawDateTime = cleanText(prRaw.testDateTime, 40);
+  const testDateTime = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(rawDateTime)
+    ? rawDateTime
+    : '';
+  const project: ProjectMetadata = {
+    buildingDescription: cleanText(prRaw.buildingDescription, 160),
+    buildingAddress: cleanText(prRaw.buildingAddress, 200),
+    customerDetails: cleanText(prRaw.customerDetails, 160),
+    operatorName: cleanText(prRaw.operatorName, 120),
+    testDateTime,
+    operatorLocation: VALID_OPERATOR_LOCATIONS.includes(
+      prRaw.operatorLocation as OperatorLocation
+    )
+      ? (prRaw.operatorLocation as OperatorLocation)
+      : defProject.operatorLocation,
+    floodedVolumeBasis: VALID_FLOODED_VOLUME_BASES.includes(
+      prRaw.floodedVolumeBasis as FloodedVolumeBasis
+    )
+      ? (prRaw.floodedVolumeBasis as FloodedVolumeBasis)
+      : defProject.floodedVolumeBasis,
+    fanTesticHoldCalculation: VALID_FANTESTIC_HOLD_CALCS.includes(
+      prRaw.fanTesticHoldCalculation as FanTesticHoldCalculation
+    )
+      ? (prRaw.fanTesticHoldCalculation as FanTesticHoldCalculation)
+      : defProject.fanTesticHoldCalculation,
+  };
+
   return {
     version: WORKSPACE_VERSION,
     room,
@@ -531,6 +577,7 @@ export function sanitizeWorkspace(raw: unknown): WorkspaceState {
     gasAgent,
     preferences,
     fanTest,
+    project,
     updatedAt: typeof obj.updatedAt === 'string' ? obj.updatedAt : new Date().toISOString(),
   };
 }

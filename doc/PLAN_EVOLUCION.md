@@ -86,6 +86,7 @@ Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` completado y desplegado.
 - [x] Capas de visibilidad en `AppPreferences`/Configuración para cielo falso y piso falso (las capas de S5–S6 quedan reservadas en el esquema y ocultas en la UI).
 - [x] Métricas/reportes: `V_plenum_cielo`, `V_plenum_piso`, `V_sala_util`, advertencias si `protectedHeight` supera la altura útil; actualizar ficha (`calculations.ts`, `SummaryModal.tsx`, `TelemetryDock.tsx`) y `doc/`.
 - [x] Integración inicial de traspaso a **FanTestic Integrity** (`src/utils/fantestic.ts`): guía de campos copiable/`.txt`, JSON `rackvol-fantestic-handoff/1` y CSV de lecturas manuales con signo FanTestic (sin DEMO, sin fabricar `.fxml`).
+- [x] **Entrega corta:** documentación alineada con RackVol2/`--base=/RackVol2/`/esquema v3, advertencias de estructura visibles en móvil y panel colapsado, metadatos `ProjectMetadata` editables en la ficha y handoff `rackvol-fantestic-handoff/2`, pruebas `npm test` (`tests/logic.test.ts`) y CI (`.github/workflows/ci.yml`).
 - [x] `./deploy.sh` del segmento. **Criterio:** activar/desactivar ambas capas no rompe el render ni el arrastre; volúmenes y cotas son coherentes; `tsc` estricto pasa.
 
 ## Segmento 5 — Recinto: ventanas y fugas

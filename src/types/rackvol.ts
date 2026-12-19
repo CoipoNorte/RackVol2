@@ -414,6 +414,31 @@ export interface RackItem extends RackDimensions {
   rotation: number;
 }
 
+export type OperatorLocation = '' | 'inside' | 'outside';
+
+export type FloodedVolumeBasis = 'protectedNet' | 'net' | 'gross';
+
+export type FanTesticHoldCalculation =
+  | 'auto'
+  | 'continuous'
+  | 'descending'
+  | 'extended';
+
+/** Metadatos del proyecto usados en la ficha y en el traspaso a FanTestic Integrity. */
+export interface ProjectMetadata {
+  buildingDescription: string;
+  buildingAddress: string;
+  customerDetails: string;
+  operatorName: string;
+  /** Fecha/hora local del ensayo en formato `YYYY-MM-DDTHH:mm` (o cadena vacía). */
+  testDateTime: string;
+  operatorLocation: OperatorLocation;
+  /** Base del volumen que se traslada como "Maximum flooded volume". */
+  floodedVolumeBasis: FloodedVolumeBasis;
+  /** Método de cálculo de hold a indicar en FanTestic (`auto` sigue el modelo de RackVol). */
+  fanTesticHoldCalculation: FanTesticHoldCalculation;
+}
+
 export interface WorkspaceState {
   version: number;
   room: RoomConfig;
@@ -427,6 +452,7 @@ export interface WorkspaceState {
   gasAgent: GasAgent;
   preferences: AppPreferences;
   fanTest: FanTestConfig;
+  project: ProjectMetadata;
   updatedAt: string;
 }
 
@@ -930,6 +956,19 @@ export function createDefaultFanTest(): FanTestConfig {
   };
 }
 
+export function createDefaultProjectMetadata(): ProjectMetadata {
+  return {
+    buildingDescription: '',
+    buildingAddress: '',
+    customerDetails: '',
+    operatorName: '',
+    testDateTime: '',
+    operatorLocation: '',
+    floodedVolumeBasis: 'protectedNet',
+    fanTesticHoldCalculation: 'auto',
+  };
+}
+
 export function createDefaultWorkspace(): WorkspaceState {
   return {
     version: WORKSPACE_VERSION,
@@ -969,6 +1008,7 @@ export function createDefaultWorkspace(): WorkspaceState {
     gasAgent: 'IG-541',
     preferences: createDefaultPreferences(),
     fanTest: createDefaultFanTest(),
+    project: createDefaultProjectMetadata(),
     updatedAt: new Date().toISOString(),
   };
 }

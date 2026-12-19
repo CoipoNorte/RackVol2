@@ -31,7 +31,7 @@ Checklist operativo para que futuras sesiones mantengan consistencia, velocidad 
 - **`tryArrangeSpine` (`src/utils/rackLayout.ts:788`):** adjunta temporalmente `__lx` directamente sobre los objetos `RackItem` de entrada (aunque el array original se copia superficialmente). Conviene refactorizarlo a un `Map<string, number>` local la próxima vez que se edite ese archivo.
 - **Modularización pendiente de archivos grandes:** `RackVolScene.ts` (`~1 294` líneas) y `rackLayout.ts` (`~1 304` líneas) son estables y funcionan bien, pero pueden dividirse (p. ej. `roomGeometry.ts` para paredes/tubería, y `layoutModes.ts` para las 6 modalidades avanzadas) si crecen más.
 - **No hay test runner configurado en `package.json`:** hasta ahora las pruebas unitarias se ejecutaron con `esbuild` → `node` en `/tmp` y las E2E con `playwright-core` en `/tmp/pw`. Si el proyecto sigue creciendo, conviene añadir `vitest` para las utilidades puras (`calculations`, `physics`, `fanTestAnalysis`, `holdTimeModel`, `ventingModel`, `rackLayout`).
-- **Base path en despliegue:** `vite.config.ts` no fija `base` para que `vite build` funcione en previews genéricos; `deploy.sh` pasa `--base=/RackVol/` explícitamente al compilar para GitHub Pages.
+- **Base path en despliegue:** `vite.config.ts` no fija `base` para que `vite build` funcione en previews genéricos; `deploy.sh` pasa `--base=/RackVol2/` explícitamente al compilar para GitHub Pages.
 - **Alcance físico pendiente (no implementado aún):**
   - Conexión directa USB/Bluetooth/Ethernet con manómetros Retrotec `DM32`/`DM32X`.
   - Curvas reales de *range rings* / *fan pressure* (`PrB`) para calcular `Flow` a partir de presión de ventilador.
@@ -68,14 +68,16 @@ Checklist operativo para que futuras sesiones mantengan consistencia, velocidad 
 
 ### E. Traspaso a FanTestic Integrity (`src/utils/fantestic.ts`)
 1. La integración es un **traspaso honesto de campos y lecturas**: nunca genera `.fxml` ni un informe certificado; el archivo de ensayo y el cálculo final los produce FanTestic Integrity y los valida el AHJ.
-2. `buildFanTesticHandoff()` arma el objeto `rackvol-fantestic-handoff/1`; `buildFanTesticFieldRows()` define las etiquetas de la UI de FanTestic (`Building and Extinguishant details`, `Agent`, `Hold time analysis: Total Enclosure Leakage`); `buildFanTesticFieldGuide()` arma la guía `.txt`; `buildFanTesticReadingsCsv()` exporta solo lecturas `source: 'manual'` con signo FanTestic (`−` al despresurizar) y excluye `simulated`/DEMO.
-3. Los botones viven en `SummaryModal.tsx` (copiar guía, `.txt`, `.json`, CSV de lecturas manuales). Si agregas un agente en `GAS_AGENTS`, añade su equivalente en `FANTESTIC_AGENT_MAP` y alinea los protocolos de `PROTOCOL_MAP` con `Protocols.xml` de FanTestic.
+2. `buildFanTesticHandoff()` arma el objeto `rackvol-fantestic-handoff/2` usando también `state.project` (`ProjectMetadata`: edificio, dirección, cliente, operador, fecha/hora, ubicación del operador, base del volumen inundado y método de hold); `buildFanTesticFieldRows()` define las etiquetas de la UI de FanTestic (`Building and Extinguishant details`, `Agent`, `Hold time analysis: Total Enclosure Leakage`); `buildFanTesticFieldGuide()` arma la guía `.txt`; `buildFanTesticReadingsCsv()` exporta solo lecturas `source: 'manual'` con signo FanTestic (`−` al despresurizar) y excluye `simulated`/DEMO.
+3. El formulario de metadatos y los botones viven en `SummaryModal.tsx` (copiar guía, `.txt`, `.json`, CSV de lecturas manuales); `App.tsx` pasa `onChangeProject` para autoguardar. Si agregas un agente en `GAS_AGENTS`, añade su equivalente en `FANTESTIC_AGENT_MAP` y alinea los protocolos de `PROTOCOL_MAP` con `Protocols.xml` de FanTestic.
+4. Amplía `tests/logic.test.ts` cuando cambies el handoff, la sanitización de `project` o los cálculos de plenums.
 
 ---
 
 ## 5. Flujo de verificación recomendado tras cada cambio
 
-1. `npx tsc --noEmit && npm run build`
-2. Pruebas de lógica pura (física/layouts/parser) con `esbuild` + `node`.
+1. `npx tsc --noEmit && npm test && npm run build`
+2. Las pruebas de lógica pura viven en `tests/logic.test.ts` y se ejecutan con `npm test` (`scripts/run-tests.mjs`: esbuild + `node --test`). CI en `.github/workflows/ci.yml` repite tsc + test + build.
 3. Prueba visual/funcional en Chromium headless en escritorio (`1280×720`) y móvil vertical (`390×844` / `280×653`), revisando `0` errores de consola y `0` overflow horizontal.
 4. Actualizar `README.md` y el archivo pertinente en `doc/` si cambia un modelo, esquema o comportamiento visible.
+5. Cerrar con `./deploy.sh "mensaje"` (push forzado a `main` + publicación forzada en `gh-pages`).

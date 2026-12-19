@@ -21,7 +21,7 @@ import { computeAirProperties, FanTestResults } from './physics';
  * (texto/JSON) y las lecturas manuales Q-P firmadas para transcribirlas o
  * pegarlas en FanTestic Integrity, manteniendo la honestidad técnica.
  */
-export const FANTESTIC_HANDOFF_VERSION = 'rackvol-fantestic-handoff/1';
+export const FANTESTIC_HANDOFF_VERSION = 'rackvol-fantestic-handoff/2';
 
 export interface FanTesticFieldRow {
   section: string;
@@ -54,6 +54,7 @@ export interface FanTesticHandoff {
     customerDetails: string;
     elevationAboveSeaLevelM: number;
     maximumFloodedVolumeM3: number;
+    floodedVolumeBasis: 'protectedNet' | 'net' | 'gross';
     maximumFloodedHeightM: number;
     requiredProtectedHeightM: number;
     override90PctRequired: boolean;
@@ -70,10 +71,13 @@ export interface FanTesticHandoff {
     minimumConcentrationPct: number;
     specifiedHoldTimeMin: number;
     holdCalculationMethod: string;
+    holdCalculationSource: 'auto' | 'manual';
     rackvolHoldModel: string;
     rackvolDischargeTimeSec: number;
   };
   totalEnclosureLeakage: {
+    testDateTime: string;
+    operatorName: string;
     biasPressureDuringFanTestPa: number;
     temperatureInitialInsideC: number;
     temperatureInitialOutsideC: number;
@@ -169,10 +173,35 @@ const PROTOCOL_MAP: Record<
   },
 };
 
-/** Traduce el modelo educativo de hold de RackVol al método de FanTestic. */
-function mapHoldMethod(fanTest: FanTestConfig): string {
-  if (fanTest.holdModel === 'continuous') return 'Continuous Mixing';
+/** Traduce el método de hold seleccionado (o el modelo de RackVol en modo automático). */
+function mapHoldMethod(
+  fanTest: FanTestConfig,
+  configured: WorkspaceState['project']['fanTesticHoldCalculation']
+): string {
+  const method =
+    configured === 'auto'
+      ? fanTest.holdModel === 'continuous'
+        ? 'continuous'
+        : 'descending'
+      : configured;
+  if (method === 'continuous') return 'Continuous Mixing';
+  if (method === 'extended') return 'Extended Discharge';
   return 'Descending Interface';
+}
+
+const FLOODED_VOLUME_LABELS: Record<
+  WorkspaceState['project']['floodedVolumeBasis'],
+  string
+> = {
+  protectedNet: 'Volumen neto protegido',
+  net: 'Volumen neto total',
+  gross: 'Volumen bruto total',
+};
+
+function floodedVolumeFor(metrics: RoomMetrics, basis: WorkspaceState['project']['floodedVolumeBasis']): number {
+  if (basis === 'gross') return metrics.grossVolume;
+  if (basis === 'net') return metrics.netVolume;
+  return metrics.protectedNetVolume;
 }
 
 function signedPressure(reading: FanTestReading): number {
@@ -197,6 +226,7 @@ export function buildFanTesticHandoff(
   results: FanTestResults
 ): FanTesticHandoff {
   const { room, environment, fanTest, gasAgent } = state;
+  const project = state.project;
   const spec = GAS_AGENTS.find((a) => a.id === gasAgent) ?? GAS_AGENTS[0];
   const air = computeAirProperties(environment);
   const protocol = PROTOCOL_MAP[fanTest.standard];
@@ -206,6 +236,9 @@ export function buildFanTesticHandoff(
   const floodedHeight = metrics.usableHeight;
   const requiredProtectedHeight = metrics.effectiveProtectedHeight;
   const default90Pct = floodedHeight * 0.9;
+  const floodedVolumeBasis = project.floodedVolumeBasis;
+  const maximumFloodedVolume = floodedVolumeFor(metrics, floodedVolumeBasis);
+  const holdCalculationMethod = mapHoldMethod(fanTest, project.fanTesticHoldCalculation);
 
   return {
     schema: FANTESTIC_HANDOFF_VERSION,
@@ -219,12 +252,13 @@ export function buildFanTesticHandoff(
       note: protocol.note,
     },
     buildingAndExtinguishant: {
-      buildingDescription: '',
+      buildingDescription: project.buildingDescription,
       enclosureDescription: `${room.name} · ${fmtNum(room.width)} × ${fmtNum(room.length)} m, altura útil ${fmtNum(metrics.usableHeight)} m`,
-      buildingAddress: '',
-      customerDetails: '',
+      buildingAddress: project.buildingAddress,
+      customerDetails: project.customerDetails,
       elevationAboveSeaLevelM: environment.elevationMsnm,
-      maximumFloodedVolumeM3: metrics.protectedNetVolume,
+      maximumFloodedVolumeM3: maximumFloodedVolume,
+      floodedVolumeBasis,
       maximumFloodedHeightM: floodedHeight,
       requiredProtectedHeightM: requiredProtectedHeight,
       override90PctRequired:
@@ -241,16 +275,20 @@ export function buildFanTesticHandoff(
       initialConcentrationPct: fanTest.initialConcPct,
       minimumConcentrationPct: fanTest.minimumHoldConcPct,
       specifiedHoldTimeMin: fanTest.requiredHoldTimeMin,
-      holdCalculationMethod: mapHoldMethod(fanTest),
+      holdCalculationMethod,
+      holdCalculationSource:
+        project.fanTesticHoldCalculation === 'auto' ? 'auto' : 'manual',
       rackvolHoldModel: fanTest.holdModel,
       rackvolDischargeTimeSec: fanTest.dischargeTimeSec,
     },
     totalEnclosureLeakage: {
+      testDateTime: project.testDateTime,
+      operatorName: project.operatorName,
       biasPressureDuringFanTestPa: fanTest.testBaselinePressurePa,
       temperatureInitialInsideC: fanTest.testInsideTempC,
       temperatureInitialOutsideC: fanTest.testOutsideTempC,
       atmosphericPressureKpa: air.barometricKpa,
-      operatorLocation: null,
+      operatorLocation: project.operatorLocation === '' ? null : project.operatorLocation,
       targetPressuresPa: INTEGRITY_PRESSURE_POINTS[fanTest.standard],
       samples,
       manualSampleCount: samples.length,
@@ -280,6 +318,13 @@ export function buildFanTesticHandoff(
     notes: [
       `Agente RackVol: ${gasAgent} (${spec.note} · ${spec.composition}).`,
       `La curva Q-P contiene ${samples.length} lectura(s) manual(es); ${excludedDemo} lectura(s) DEMO se excluyen del traspaso.`,
+      `Volumen inundado seleccionado: ${FLOODED_VOLUME_LABELS[floodedVolumeBasis]} (${fmtNum(maximumFloodedVolume)} m³).`,
+      project.testDateTime
+        ? `Fecha/hora del ensayo registrada: ${project.testDateTime}.`
+        : 'Sin fecha/hora de ensayo en los metadatos; complétela en FanTestic.',
+      project.operatorLocation === ''
+        ? 'La ubicación del operador está pendiente de confirmar en campo (afecta la interpretación del signo de presión).'
+        : `Ubicación del operador: ${project.operatorLocation === 'inside' ? 'dentro del recinto' : 'fuera del recinto'}.`,
       'Revise en FanTestic las condiciones de hold (temperatura de diseño, bias y método de cálculo) antes de calcular.',
       'RackVol no genera .fxml: el archivo .fxml debe crearlo y guardarlo FanTestic Integrity.',
     ],
@@ -342,7 +387,7 @@ export function buildFanTesticFieldRows(handoff: FanTesticHandoff): FanTesticFie
       field: 'Maximum flooded volume',
       value: fmtNum(b.maximumFloodedVolumeM3),
       unit: 'm³',
-      note: 'Volumen neto protegido según FanTestic; RackVol también informa volumen neto total en Referencias.',
+      note: `Base elegida en RackVol: ${FLOODED_VOLUME_LABELS[b.floodedVolumeBasis]}. Confirme en FanTestic si el volumen inundado debe excluir plenums o racks.`,
     },
     {
       section: 'Building and Extinguishant details',
@@ -409,11 +454,30 @@ export function buildFanTesticFieldRows(handoff: FanTesticHandoff): FanTesticFie
       value: a.holdCalculationMethod,
       unit: '',
       note:
-        a.rackvolHoldModel === 'wide'
+        (a.holdCalculationSource === 'manual'
+          ? 'Método seleccionado explícitamente para FanTestic. '
+          : 'Método derivado automáticamente del modelo de RackVol. ') +
+        (a.rackvolHoldModel === 'wide'
           ? 'RackVol usó interfase difusa; FanTestic aplica su cálculo He estándar. Revisar overrides.'
           : a.rackvolHoldModel === 'sharp'
             ? 'RackVol usó interfase afilada; en FanTestic puede requerir "Over-ride (He) calculation".'
-            : 'RackVol usó mezcla continua simplificada; seleccione Continuous Mixing en FanTestic.',
+            : 'RackVol usó mezcla continua simplificada.'),
+    },
+    {
+      section: 'Hold time analysis: Total Enclosure Leakage',
+      field: 'Test date/time',
+      value: t.testDateTime || '(completar en FanTestic)',
+      unit: '',
+      note: t.testDateTime
+        ? 'Fecha/hora local registrada en los metadatos del proyecto.'
+        : 'Puede completar la fecha/hora en los datos del proyecto de la ficha.',
+    },
+    {
+      section: 'Hold time analysis: Total Enclosure Leakage',
+      field: 'Operator',
+      value: t.operatorName || '(completar en FanTestic)',
+      unit: '',
+      note: 'Nombre del operador registrado en RackVol; verifique si FanTestic lo solicita en otro campo del informe.',
     },
     {
       section: 'Hold time analysis: Total Enclosure Leakage',
