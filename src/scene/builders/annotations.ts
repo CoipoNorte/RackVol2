@@ -78,7 +78,11 @@ function addDimensionLine(
 export function buildRoomAnnotations(
   room: RoomConfig,
   doorTagAnchor: THREE.Vector3,
-  isDark = false
+  isDark = false,
+  options?: {
+    finishedFloorY?: number;
+    effectiveProtectedHeight?: number;
+  }
 ): DisposableGroup {
   const group = new THREE.Group();
   group.name = 'room-annotations';
@@ -96,7 +100,9 @@ export function buildRoomAnnotations(
   const W = room.width;
   const L = room.length;
   const H = room.height;
-  const Hp = Math.min(room.protectedHeight, H);
+  const finishedFloorY = options?.finishedFloorY ?? 0;
+  const Hp =
+    options?.effectiveProtectedHeight ?? Math.min(room.protectedHeight, H);
 
   // 1. Ejes X, Y, Z visibles desde la esquina de origen (0, 0, 0)
   const origin = new THREE.Vector3(-0.12, 0.03, -0.12);
@@ -192,12 +198,12 @@ export function buildRoomAnnotations(
     new THREE.Vector3(0, H * 0.5, 0).addScaledVector(hExtDir, 1.02)
   );
 
-  // 3. Cota de Altura protegida — en la esquina SE (W, 0..Hp, L), silueta derecha libre
+  // 3. Cota de Altura protegida — en la esquina SE, medida desde el piso terminado
   const pExtDir = new THREE.Vector3(0.8, 0, 0.6).normalize();
   addDimensionLine(
     group,
-    new THREE.Vector3(W, 0, L),
-    new THREE.Vector3(W, Hp, L),
+    new THREE.Vector3(W, finishedFloorY, L),
+    new THREE.Vector3(W, finishedFloorY + Hp, L),
     pExtDir,
     0.66,
     '#059669',
@@ -207,7 +213,7 @@ export function buildRoomAnnotations(
   addLbl(
     'rv-dim-pill rv-dim-prot',
     `<span class="rv-dim-key">H. prot.</span><span>${fmtNum(Hp)} m</span>`,
-    new THREE.Vector3(W, Hp * 0.4, L).addScaledVector(pExtDir, 0.86)
+    new THREE.Vector3(W, finishedFloorY + Hp * 0.4, L).addScaledVector(pExtDir, 0.86)
   );
 
   // 4. Etiqueta compacta de la puerta Fan Test
@@ -343,7 +349,8 @@ export function buildRoomAnnotations(
 export function buildTallestRackAnnotation(
   rack: RackItem | null,
   protectedHeight: number,
-  tiedCount: number
+  tiedCount: number,
+  baseY = 0
 ): DisposableGroup {
   const group = new THREE.Group();
   group.name = 'tallest-rack-annotation';
@@ -366,8 +373,8 @@ export function buildTallestRackAnnotation(
 
   addDimensionLine(
     group,
-    new THREE.Vector3(cornerX, 0, cornerZ),
-    new THREE.Vector3(cornerX, rack.height, cornerZ),
+    new THREE.Vector3(cornerX, baseY, cornerZ),
+    new THREE.Vector3(cornerX, baseY + rack.height, cornerZ),
     extDir,
     0.22,
     color,
@@ -377,7 +384,7 @@ export function buildTallestRackAnnotation(
 
   // Cotas superiores finas de Ancho y Largo en el marco local del rack más alto
   const localGroup = new THREE.Group();
-  localGroup.position.set(rack.x, 0, rack.z);
+  localGroup.position.set(rack.x, baseY, rack.z);
   localGroup.rotation.y = THREE.MathUtils.degToRad(rack.rotation);
   const topY = rack.height + 0.04;
   const hw = rack.width / 2;
@@ -409,8 +416,8 @@ export function buildTallestRackAnnotation(
   // Línea guía vertical corta hacia la etiqueta sobre el rack
   const stemTop = rack.height + 0.42;
   const stemGeo = new THREE.BufferGeometry().setFromPoints([
-    new THREE.Vector3(rack.x, rack.height + 0.04, rack.z),
-    new THREE.Vector3(rack.x, stemTop - 0.06, rack.z),
+    new THREE.Vector3(rack.x, baseY + rack.height + 0.04, rack.z),
+    new THREE.Vector3(rack.x, baseY + stemTop - 0.06, rack.z),
   ]);
   geos.push(stemGeo);
   group.add(new THREE.Line(stemGeo, topLineMat));
@@ -424,7 +431,7 @@ export function buildTallestRackAnnotation(
   const lbl = makeLabel(
     `rv-dim-pill rv-dim-tallest${exceeds ? ' is-warning' : ''}`,
     html,
-    new THREE.Vector3(rack.x, stemTop + 0.08, rack.z)
+    new THREE.Vector3(rack.x, baseY + stemTop + 0.08, rack.z)
   );
   labels.push(lbl);
   group.add(lbl);

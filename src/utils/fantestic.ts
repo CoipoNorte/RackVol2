@@ -1,0 +1,586 @@
+import {
+  FanTestConfig,
+  FanTestReading,
+  GAS_AGENTS,
+  GasAgent,
+  INTEGRITY_PRESSURE_POINTS,
+  INTEGRITY_STANDARD_META,
+  RoomMetrics,
+  WorkspaceState,
+} from '../types/rackvol';
+import { fmtNum } from './calculations';
+import { computeAirProperties, FanTestResults } from './physics';
+
+/**
+ * Integración de traspaso con FanTestic Integrity (Retrotec).
+ *
+ * FanTestic Integrity guarda sus ensayos en un XML abierto propio con extensión
+ * `.fxml`, pero su esquema no está documentado públicamente ni RackVol puede
+ * validar que un archivo generado sea aceptado por el software licenciado.
+ * Por eso esta integración NO fabrica `.fxml`: entrega una guía de campos
+ * (texto/JSON) y las lecturas manuales Q-P firmadas para transcribirlas o
+ * pegarlas en FanTestic Integrity, manteniendo la honestidad técnica.
+ */
+export const FANTESTIC_HANDOFF_VERSION = 'rackvol-fantestic-handoff/1';
+
+export interface FanTesticFieldRow {
+  section: string;
+  field: string;
+  value: string;
+  unit: string;
+  note?: string;
+}
+
+export interface FanTesticSample {
+  direction: 'pressurize' | 'depressurize';
+  inducedPressurePaSigned: number;
+  flowM3h: number;
+}
+
+export interface FanTesticHandoff {
+  schema: string;
+  generatedAt: string;
+  disclaimer: string;
+  protocol: {
+    rackvolStandard: string;
+    fanTesticProtocol: string;
+    candidates: string[];
+    note: string;
+  };
+  buildingAndExtinguishant: {
+    buildingDescription: string;
+    enclosureDescription: string;
+    buildingAddress: string;
+    customerDetails: string;
+    elevationAboveSeaLevelM: number;
+    maximumFloodedVolumeM3: number;
+    maximumFloodedHeightM: number;
+    requiredProtectedHeightM: number;
+    override90PctRequired: boolean;
+    designTemperatureC: number;
+    biasPressureDuringHoldPa: number;
+    enclosurePressureLimitPa: number;
+  };
+  agent: {
+    rackvolAgent: GasAgent;
+    fanTesticAgent: string;
+    fanTesticAgentNote: string;
+    designConcentrationPct: number;
+    initialConcentrationPct: number;
+    minimumConcentrationPct: number;
+    specifiedHoldTimeMin: number;
+    holdCalculationMethod: string;
+    rackvolHoldModel: string;
+    rackvolDischargeTimeSec: number;
+  };
+  totalEnclosureLeakage: {
+    biasPressureDuringFanTestPa: number;
+    temperatureInitialInsideC: number;
+    temperatureInitialOutsideC: number;
+    atmosphericPressureKpa: number;
+    operatorLocation: 'inside' | 'outside' | null;
+    targetPressuresPa: number[];
+    samples: FanTesticSample[];
+    manualSampleCount: number;
+    excludedDemoSampleCount: number;
+    baselineNote: string;
+  };
+  lowerLeaksReference: {
+    lowerLeakageFractionF: number;
+    bclaCm2: number | null;
+    measuredEqLA10Cm2: number;
+    measuredExponent: number;
+    estimatedHoldTimeMin: number | null;
+    note: string;
+  };
+  rackvolReference: {
+    netVolumeM3: number;
+    protectedNetVolumeM3: number;
+    usableHeightM: number;
+    effectiveProtectedHeightM: number;
+    finishedFloorY: number;
+    ceilingBottomY: number;
+    ceilingPlenumVolumeM3: number;
+    raisedFloorPlenumVolumeM3: number;
+    featureWarnings: string[];
+  };
+  notes: string[];
+}
+
+const FANTESTIC_AGENT_MAP: Record<
+  GasAgent,
+  { name: string; note: string }
+> = {
+  'IG-541': {
+    name: 'IG-541 / INERGEN',
+    note: 'FanTestic lista IG-541 e INERGEN; usar la entrada que coincida con la etiqueta del cilindro.',
+  },
+  'IG-55': {
+    name: 'IG-55 / Argonite',
+    note: 'FanTestic lista varias entradas para IG-55 (Argonite, IG-55, ProInert…); confirmar la del fabricante.',
+  },
+  'IG-100': {
+    name: 'Nitrogen',
+    note: 'FanTestic identifica IG-100 como Nitrogen.',
+  },
+  'IG-01': {
+    name: 'Argon',
+    note: 'FanTestic identifica IG-01 como Argon (revisar versión ISO/NFPA).',
+  },
+  'FK-5-1-12': {
+    name: 'Novec 1230',
+    note: 'FanTestic lista Novec 1230, SAPPHIRE, Fluoro-K y SF 1230 para FK-5-1-12.',
+  },
+  'HFC-227ea': {
+    name: 'FM200 / FE-227',
+    note: 'FanTestic separa FM200 (NFPA) y FM200 (ISO); elegir según el protocolo del ensayo.',
+  },
+  'HFC-125': {
+    name: 'FE-25 / ECARO-25',
+    note: 'FanTestic lista FE-25 y ECARO-25; confirmar la etiqueta del fabricante.',
+  },
+  'HFC-23': {
+    name: 'FE-13',
+    note: 'FanTestic identifica HFC-23 como FE-13.',
+  },
+  'HFC-236fa': {
+    name: 'FE-36',
+    note: 'FanTestic lista FE-36; verificar disponibilidad del agente en el protocolo seleccionado.',
+  },
+  'HCFC-Blend-A': {
+    name: 'NAF SIII',
+    note: 'FanTestic identifica HCFC Blend A como NAF SIII.',
+  },
+};
+
+const PROTOCOL_MAP: Record<
+  FanTestConfig['standard'],
+  { protocol: string; candidates: string[]; note: string }
+> = {
+  nfpa2001: {
+    protocol: 'NFPA',
+    candidates: ['NFPA', 'NFPA2015', 'NFPAED2022', 'NFPAED2025'],
+    note: 'RackVol usa el flujo NFPA 2001; en FanTestic elija la edición NFPA vigente que exija el AHJ (por ejemplo NFPAED2022/NFPAED2025 en versiones recientes).',
+  },
+  iso14520: {
+    protocol: 'ISO2015',
+    candidates: ['ISO2015', 'ISO2023', 'ISO', 'EN15004_24'],
+    note: 'RackVol usa el flujo ISO 14520 (Anexo E); en FanTestic elija la edición ISO vigente (ISO2015, ISO2023 o la norma EN 15004 adoptada localmente).',
+  },
+};
+
+/** Traduce el modelo educativo de hold de RackVol al método de FanTestic. */
+function mapHoldMethod(fanTest: FanTestConfig): string {
+  if (fanTest.holdModel === 'continuous') return 'Continuous Mixing';
+  return 'Descending Interface';
+}
+
+function signedPressure(reading: FanTestReading): number {
+  return reading.direction === 'depressurize'
+    ? -Math.abs(reading.inducedPressurePa)
+    : Math.abs(reading.inducedPressurePa);
+}
+
+function manualSamples(fanTest: FanTestConfig): FanTesticSample[] {
+  return fanTest.readings
+    .filter((r) => r.source === 'manual')
+    .map((r) => ({
+      direction: r.direction,
+      inducedPressurePaSigned: signedPressure(r),
+      flowM3h: r.flowM3h,
+    }));
+}
+
+export function buildFanTesticHandoff(
+  state: WorkspaceState,
+  metrics: RoomMetrics,
+  results: FanTestResults
+): FanTesticHandoff {
+  const { room, environment, fanTest, gasAgent } = state;
+  const spec = GAS_AGENTS.find((a) => a.id === gasAgent) ?? GAS_AGENTS[0];
+  const air = computeAirProperties(environment);
+  const protocol = PROTOCOL_MAP[fanTest.standard];
+  const agentMeta = FANTESTIC_AGENT_MAP[gasAgent];
+  const samples = manualSamples(fanTest);
+  const excludedDemo = fanTest.readings.filter((r) => r.source === 'simulated').length;
+  const floodedHeight = metrics.usableHeight;
+  const requiredProtectedHeight = metrics.effectiveProtectedHeight;
+  const default90Pct = floodedHeight * 0.9;
+
+  return {
+    schema: FANTESTIC_HANDOFF_VERSION,
+    generatedAt: new Date().toISOString(),
+    disclaimer:
+      'Guía de traspaso generada por RackVol. No es un archivo .fxml ni un informe certificado; los cálculos y el informe final deben realizarse en FanTestic Integrity y validarse con el AHJ.',
+    protocol: {
+      rackvolStandard: INTEGRITY_STANDARD_META[fanTest.standard].label,
+      fanTesticProtocol: protocol.protocol,
+      candidates: protocol.candidates,
+      note: protocol.note,
+    },
+    buildingAndExtinguishant: {
+      buildingDescription: '',
+      enclosureDescription: `${room.name} · ${fmtNum(room.width)} × ${fmtNum(room.length)} m, altura útil ${fmtNum(metrics.usableHeight)} m`,
+      buildingAddress: '',
+      customerDetails: '',
+      elevationAboveSeaLevelM: environment.elevationMsnm,
+      maximumFloodedVolumeM3: metrics.protectedNetVolume,
+      maximumFloodedHeightM: floodedHeight,
+      requiredProtectedHeightM: requiredProtectedHeight,
+      override90PctRequired:
+        Math.abs(requiredProtectedHeight - default90Pct) > 0.01,
+      designTemperatureC: environment.tempMedian,
+      biasPressureDuringHoldPa: fanTest.holdBiasPressurePa,
+      enclosurePressureLimitPa: fanTest.enclosurePressureLimitPa,
+    },
+    agent: {
+      rackvolAgent: gasAgent,
+      fanTesticAgent: agentMeta.name,
+      fanTesticAgentNote: agentMeta.note,
+      designConcentrationPct: fanTest.designConcPct,
+      initialConcentrationPct: fanTest.initialConcPct,
+      minimumConcentrationPct: fanTest.minimumHoldConcPct,
+      specifiedHoldTimeMin: fanTest.requiredHoldTimeMin,
+      holdCalculationMethod: mapHoldMethod(fanTest),
+      rackvolHoldModel: fanTest.holdModel,
+      rackvolDischargeTimeSec: fanTest.dischargeTimeSec,
+    },
+    totalEnclosureLeakage: {
+      biasPressureDuringFanTestPa: fanTest.testBaselinePressurePa,
+      temperatureInitialInsideC: fanTest.testInsideTempC,
+      temperatureInitialOutsideC: fanTest.testOutsideTempC,
+      atmosphericPressureKpa: air.barometricKpa,
+      operatorLocation: null,
+      targetPressuresPa: INTEGRITY_PRESSURE_POINTS[fanTest.standard],
+      samples,
+      manualSampleCount: samples.length,
+      excludedDemoSampleCount: excludedDemo,
+      baselineNote:
+        'Introduzca el bias pressure del ensayo y presiones inducidas con signo (negativas al despresurizar). Si el manómetro ya restó [Baseline], bórrelo antes de tomar lecturas para evitar doble corrección.',
+    },
+    lowerLeaksReference: {
+      lowerLeakageFractionF: fanTest.lowerLeakageFraction,
+      bclaCm2: fanTest.bclaCm2,
+      measuredEqLA10Cm2: results.elaCm2,
+      measuredExponent: results.leakExponent,
+      estimatedHoldTimeMin: results.estimatedHoldTimeMin,
+      note: 'F y BCLA son referencias de RackVol; en FanTestic use la pestaña Add Lower leaks Test si el ensayo total lo requiere. La estimación de hold de RackVol no certifica.',
+    },
+    rackvolReference: {
+      netVolumeM3: metrics.netVolume,
+      protectedNetVolumeM3: metrics.protectedNetVolume,
+      usableHeightM: metrics.usableHeight,
+      effectiveProtectedHeightM: metrics.effectiveProtectedHeight,
+      finishedFloorY: metrics.finishedFloorY,
+      ceilingBottomY: metrics.ceilingBottomY,
+      ceilingPlenumVolumeM3: metrics.ceilingPlenumVolume,
+      raisedFloorPlenumVolumeM3: metrics.raisedFloorPlenumVolume,
+      featureWarnings: metrics.featureWarnings,
+    },
+    notes: [
+      `Agente RackVol: ${gasAgent} (${spec.note} · ${spec.composition}).`,
+      `La curva Q-P contiene ${samples.length} lectura(s) manual(es); ${excludedDemo} lectura(s) DEMO se excluyen del traspaso.`,
+      'Revise en FanTestic las condiciones de hold (temperatura de diseño, bias y método de cálculo) antes de calcular.',
+      'RackVol no genera .fxml: el archivo .fxml debe crearlo y guardarlo FanTestic Integrity.',
+    ],
+  };
+}
+
+/** Filas etiqueta/valor para la ficha copiable y para el JSON de traspaso. */
+export function buildFanTesticFieldRows(handoff: FanTesticHandoff): FanTesticFieldRow[] {
+  const b = handoff.buildingAndExtinguishant;
+  const a = handoff.agent;
+  const t = handoff.totalEnclosureLeakage;
+  const l = handoff.lowerLeaksReference;
+  const r = handoff.rackvolReference;
+  const rows: FanTesticFieldRow[] = [
+    {
+      section: 'Protocolo',
+      field: 'Protocolo en RackVol',
+      value: handoff.protocol.rackvolStandard,
+      unit: '',
+    },
+    {
+      section: 'Protocolo',
+      field: 'Protocolo sugerido en FanTestic Integrity',
+      value: handoff.protocol.fanTesticProtocol,
+      unit: '',
+      note: handoff.protocol.note,
+    },
+    {
+      section: 'Building and Extinguishant details',
+      field: 'Building description',
+      value: b.buildingDescription || '(completar en FanTestic)',
+      unit: '',
+    },
+    {
+      section: 'Building and Extinguishant details',
+      field: 'Enclosure Description',
+      value: b.enclosureDescription,
+      unit: '',
+    },
+    {
+      section: 'Building and Extinguishant details',
+      field: 'Building Address',
+      value: b.buildingAddress || '(completar en FanTestic)',
+      unit: '',
+    },
+    {
+      section: 'Building and Extinguishant details',
+      field: 'Customer details',
+      value: b.customerDetails || '(completar en FanTestic)',
+      unit: '',
+    },
+    {
+      section: 'Building and Extinguishant details',
+      field: 'Elevation above sea level',
+      value: fmtNum(b.elevationAboveSeaLevelM, 0),
+      unit: 'm',
+    },
+    {
+      section: 'Building and Extinguishant details',
+      field: 'Maximum flooded volume',
+      value: fmtNum(b.maximumFloodedVolumeM3),
+      unit: 'm³',
+      note: 'Volumen neto protegido según FanTestic; RackVol también informa volumen neto total en Referencias.',
+    },
+    {
+      section: 'Building and Extinguishant details',
+      field: 'Maximum flooded height',
+      value: fmtNum(b.maximumFloodedHeightM),
+      unit: 'm',
+    },
+    {
+      section: 'Building and Extinguishant details',
+      field: 'Required protected height',
+      value: fmtNum(b.requiredProtectedHeightM),
+      unit: 'm',
+      note: b.override90PctRequired
+        ? 'Difiere del 90 % automático de FanTestic: marque "Over-ride default value of 90% of flooded height" y verifique con el AHJ.'
+        : 'Coincide aproximadamente con el 90 % de la altura inundada.',
+    },
+    {
+      section: 'Building and Extinguishant details',
+      field: 'Design temperature',
+      value: fmtNum(b.designTemperatureC, 1),
+      unit: '°C',
+      note: 'RackVol usa la temperatura mediana anual como valor conservador de partida; confirmar con el diseño.',
+    },
+    {
+      section: 'Building and Extinguishant details',
+      field: 'Bias pressure during hold time',
+      value: fmtNum(b.biasPressureDuringHoldPa, 1),
+      unit: 'Pa',
+    },
+    {
+      section: 'Agent',
+      field: 'Agent',
+      value: a.fanTesticAgent,
+      unit: '',
+      note: a.fanTesticAgentNote,
+    },
+    {
+      section: 'Agent',
+      field: 'Design concentration',
+      value: fmtNum(a.designConcentrationPct, 2),
+      unit: '%',
+    },
+    {
+      section: 'Agent',
+      field: 'Initial concentration',
+      value: fmtNum(a.initialConcentrationPct, 2),
+      unit: '%',
+    },
+    {
+      section: 'Agent',
+      field: 'Minimum concentration',
+      value: fmtNum(a.minimumConcentrationPct, 2),
+      unit: '%',
+    },
+    {
+      section: 'Agent',
+      field: 'Specified hold time',
+      value: fmtNum(a.specifiedHoldTimeMin, 1),
+      unit: 'min',
+    },
+    {
+      section: 'Agent',
+      field: 'Calculate Hold time result using',
+      value: a.holdCalculationMethod,
+      unit: '',
+      note:
+        a.rackvolHoldModel === 'wide'
+          ? 'RackVol usó interfase difusa; FanTestic aplica su cálculo He estándar. Revisar overrides.'
+          : a.rackvolHoldModel === 'sharp'
+            ? 'RackVol usó interfase afilada; en FanTestic puede requerir "Over-ride (He) calculation".'
+            : 'RackVol usó mezcla continua simplificada; seleccione Continuous Mixing en FanTestic.',
+    },
+    {
+      section: 'Hold time analysis: Total Enclosure Leakage',
+      field: 'Bias pressure during fan test',
+      value: fmtNum(t.biasPressureDuringFanTestPa, 1),
+      unit: 'Pa',
+      note: t.baselineNote,
+    },
+    {
+      section: 'Hold time analysis: Total Enclosure Leakage',
+      field: 'Temperature, initial (inside)',
+      value: fmtNum(t.temperatureInitialInsideC, 1),
+      unit: '°C',
+    },
+    {
+      section: 'Hold time analysis: Total Enclosure Leakage',
+      field: 'Temperature, initial (outside)',
+      value: fmtNum(t.temperatureInitialOutsideC, 1),
+      unit: '°C',
+    },
+    {
+      section: 'Hold time analysis: Total Enclosure Leakage',
+      field: 'Atmospheric pressure',
+      value: fmtNum(t.atmosphericPressureKpa, 2),
+      unit: 'kPa',
+      note: 'Calculada desde la elevación con atmósfera estándar; puede reemplazarse por dato meteorológico local.',
+    },
+    {
+      section: 'Hold time analysis: Total Enclosure Leakage',
+      field: 'Operator location',
+      value: t.operatorLocation ?? '(confirmar en campo)',
+      unit: '',
+      note: 'FanTestic usa la ubicación del operador para interpretar el signo de la presión inducida.',
+    },
+    {
+      section: 'Hold time analysis: Total Enclosure Leakage',
+      field: 'Objetivos de presión',
+      value: t.targetPressuresPa.join(' / '),
+      unit: 'Pa (+ y −)',
+    },
+    {
+      section: 'Hold time analysis: Total Enclosure Leakage',
+      field: 'Lecturas manuales Q-P',
+      value: `${t.manualSampleCount} (${t.excludedDemoSampleCount} DEMO excluidas)`,
+      unit: 'puntos',
+    },
+    {
+      section: 'Lower leaks reference',
+      field: 'Fraction F (RackVol)',
+      value: fmtNum(l.lowerLeakageFractionF, 2),
+      unit: '',
+      note: l.note,
+    },
+    {
+      section: 'Lower leaks reference',
+      field: 'BCLA (RackVol)',
+      value: l.bclaCm2 === null ? '—' : fmtNum(l.bclaCm2, 1),
+      unit: 'cm²',
+    },
+    {
+      section: 'Lower leaks reference',
+      field: 'EqLA₁₀ / n (RackVol)',
+      value: `${fmtNum(l.measuredEqLA10Cm2, 1)} cm² · n=${fmtNum(l.measuredExponent, 3)}`,
+      unit: '',
+    },
+    {
+      section: 'Referencias RackVol',
+      field: 'Volumen neto / protegido',
+      value: `${fmtNum(r.netVolumeM3)} / ${fmtNum(r.protectedNetVolumeM3)}`,
+      unit: 'm³',
+    },
+    {
+      section: 'Referencias RackVol',
+      field: 'Piso terminado / cielo falso / altura útil',
+      value: `${fmtNum(r.finishedFloorY)} / ${fmtNum(r.ceilingBottomY)} / ${fmtNum(r.usableHeightM)}`,
+      unit: 'm',
+    },
+  ];
+  return rows;
+}
+
+/** Guía de texto plano lista para copiar y transcribir en FanTestic Integrity. */
+export function buildFanTesticFieldGuide(handoff: FanTesticHandoff): string {
+  const rows = buildFanTesticFieldRows(handoff);
+  const sections: string[] = [];
+  const lines: string[] = [
+    '=== RackVol · Guía de traspaso a FanTestic Integrity ===',
+    handoff.disclaimer,
+    '',
+  ];
+
+  for (const row of rows) {
+    if (sections[sections.length - 1] !== row.section) {
+      sections.push(row.section);
+      lines.push(`[${row.section}]`);
+    }
+    const unit = row.unit ? ` ${row.unit}` : '';
+    lines.push(`${row.field}: ${row.value}${unit}`);
+    if (row.note) lines.push(`  Nota: ${row.note}`);
+  }
+
+  lines.push('', '[Lecturas manuales para Hold time analysis · signo FanTestic]');
+  if (handoff.totalEnclosureLeakage.samples.length === 0) {
+    lines.push('Sin lecturas manuales (las lecturas DEMO no se traspasan).');
+  } else {
+    lines.push('Dirección\tPresión inducida (Pa)\tFlow (m³/h)');
+    for (const s of handoff.totalEnclosureLeakage.samples) {
+      lines.push(
+        `${s.direction === 'pressurize' ? 'Presurizar +' : 'Despresurizar -'}\t${fmtNum(s.inducedPressurePaSigned, 2)}\t${fmtNum(s.flowM3h, 2)}`
+      );
+    }
+  }
+
+  lines.push('', '[Notas de traspaso]');
+  for (const note of handoff.notes) lines.push(`- ${note}`);
+  if (handoff.rackvolReference.featureWarnings.length > 0) {
+    lines.push(
+      `- Advertencias de estructura: ${handoff.rackvolReference.featureWarnings.join(' | ')}`
+    );
+  }
+  return lines.join('\n');
+}
+
+/**
+ * CSV de lecturas manuales en formato de introducción manual de FanTestic:
+ * presión inducida con signo (negativa al despresurizar) y caudal en m³/h.
+ * Las lecturas DEMO se excluyen deliberadamente.
+ */
+export function buildFanTesticReadingsCsv(state: WorkspaceState): {
+  csv: string;
+  manualCount: number;
+  excludedDemoCount: number;
+} {
+  const samples = manualSamples(state.fanTest);
+  const excludedDemoCount = state.fanTest.readings.filter(
+    (r) => r.source === 'simulated'
+  ).length;
+  const quote = (value: string) => `"${value.replace(/"/g, '""')}"`;
+  const rows = [
+    ['direction', 'induced_pressure_Pa', 'flow_m3h'],
+    ...samples.map((s) => [
+      s.direction,
+      fmtNum(s.inducedPressurePaSigned, 2),
+      fmtNum(s.flowM3h, 2),
+    ]),
+  ];
+  // BOM para que Excel respete tildes; los números no se alteran.
+  return {
+    csv: `\ufeff${rows.map((r) => r.map(quote).join(',')).join('\r\n')}`,
+    manualCount: samples.length,
+    excludedDemoCount,
+  };
+}
+
+/** Descarga un archivo de texto generado en el navegador. */
+export function downloadTextFile(
+  filename: string,
+  content: string,
+  mimeType: string
+): void {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}

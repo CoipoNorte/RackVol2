@@ -26,6 +26,7 @@ import {
   HoldModel,
   RackItem,
   RoomConfig,
+  RoomFeaturesConfig,
 } from '../types/rackvol';
 import { fmtNum } from '../utils/calculations';
 import { cn } from '../utils/cn';
@@ -56,6 +57,7 @@ interface Viewport3DProps {
   gasMinimumConcPct: number;
   lowerLeakageFraction: number;
   preferences: AppPreferences;
+  features: RoomFeaturesConfig;
   onToggleAnnotations: () => void;
   onStopAirflow: () => void;
   onOpenSimulator: () => void;
@@ -90,6 +92,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
       gasMinimumConcPct,
       lowerLeakageFraction,
       preferences,
+      features,
       onToggleAnnotations,
       onStopAirflow,
       onOpenSimulator,
@@ -149,9 +152,10 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
         racks,
         selectedRack?.id ?? null,
         tallestRack,
-        tallestTiedCount
+        tallestTiedCount,
+        features
       );
-    }, [room, door, racks, selectedRack?.id, tallestRack, tallestTiedCount]);
+    }, [room, door, racks, selectedRack?.id, tallestRack, tallestTiedCount, features]);
 
     useEffect(() => {
       sceneRef.current?.setAnnotationsVisible(preferences.showAnnotations);
@@ -163,12 +167,24 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
         showGrid: preferences.showGrid,
         showNozzles: preferences.showNozzles,
         glassOpacityScale: preferences.glassOpacityScale,
+        showFalseCeiling: preferences.showFalseCeiling,
+        showRaisedFloor: preferences.showRaisedFloor,
+        showWindows: preferences.showWindows,
+        showLeaks: preferences.showLeaks,
+        showHvac: preferences.showHvac,
+        showPrv: preferences.showPrv,
       });
     }, [
       preferences.theme,
       preferences.showGrid,
       preferences.showNozzles,
       preferences.glassOpacityScale,
+      preferences.showFalseCeiling,
+      preferences.showRaisedFloor,
+      preferences.showWindows,
+      preferences.showLeaks,
+      preferences.showHvac,
+      preferences.showPrv,
     ]);
 
     useEffect(() => {

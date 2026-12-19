@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Box,
+  Building2,
   Database,
   Droplets,
   Mountain,
@@ -12,10 +13,13 @@ import {
 import {
   AGENT_CATEGORY_META,
   EnvironmentConfig,
+  FalseCeilingConfig,
   GAS_AGENTS,
   GasAgent,
+  RaisedFloorConfig,
   ROOM_LIMITS,
   RoomConfig,
+  RoomFeaturesConfig,
 } from '../../types/rackvol';
 import { fmtNum, roundTo } from '../../utils/calculations';
 import { cn } from '../../utils/cn';
@@ -24,14 +28,15 @@ import { Modal } from '../Modal';
 
 interface RoomModalProps {
   open: boolean;
-  initialTab?: 'all' | 'room' | 'env';
+  initialTab?: 'room' | 'env' | 'structure';
   room: RoomConfig;
   environment: EnvironmentConfig;
+  features: RoomFeaturesConfig;
   gasAgent: GasAgent;
   racksVolume: number;
   tallestHeight: number;
   onClose: () => void;
-  onSave: (room: RoomConfig, environment: EnvironmentConfig, gasAgent: GasAgent) => void;
+  onSave: (room: RoomConfig, environment: EnvironmentConfig, gasAgent: GasAgent, features: RoomFeaturesConfig) => void;
   onResetDefault: () => void;
   onCopied: (label: string, value: string) => void;
 }
@@ -41,6 +46,7 @@ export const RoomModal: React.FC<RoomModalProps> = ({
   initialTab = 'room',
   room,
   environment,
+  features,
   gasAgent,
   racksVolume,
   tallestHeight,
@@ -62,7 +68,11 @@ export const RoomModal: React.FC<RoomModalProps> = ({
   const [humMedian, setHumMedian] = useState(String(environment.humidityMedian));
   const [agent, setAgent] = useState<GasAgent>(gasAgent);
   const [confirmReset, setConfirmReset] = useState(false);
-  const [mobileTab, setMobileTab] = useState<'room' | 'env'>('room');
+  const [mobileTab, setMobileTab] = useState<'room' | 'env' | 'structure'>('room');
+
+  // Estructura: cielo falso y piso falso
+  const [falseCeiling, setFalseCeiling] = useState<FalseCeilingConfig>(features.falseCeiling);
+  const [raisedFloor, setRaisedFloor] = useState<RaisedFloorConfig>(features.raisedFloor);
 
   useEffect(() => {
     if (!open) return;
@@ -77,9 +87,13 @@ export const RoomModal: React.FC<RoomModalProps> = ({
     setHumCurrent(String(environment.humidityCurrent));
     setHumMedian(String(environment.humidityMedian));
     setAgent(gasAgent);
+    setFalseCeiling(features.falseCeiling);
+    setRaisedFloor(features.raisedFloor);
     setConfirmReset(false);
-    setMobileTab(initialTab === 'env' ? 'env' : 'room');
-  }, [open, room, environment, gasAgent, initialTab]);
+    if (initialTab === 'env') setMobileTab('env');
+    else if (initialTab === 'structure') setMobileTab('structure');
+    else setMobileTab('room');
+  }, [open, room, environment, gasAgent, features, initialTab]);
 
   const parse = (s: string, fallback: number) => {
     const n = Number(s.replace(',', '.'));
@@ -93,9 +107,28 @@ export const RoomModal: React.FC<RoomModalProps> = ({
   const pH = clamp(parse(height, room.height), ROOM_LIMITS.minHeight, ROOM_LIMITS.maxHeight);
   const pHp = clamp(parse(protectedHeight, room.protectedHeight), ROOM_LIMITS.minProtected, pH);
 
+  const pFloorY = raisedFloor.enabled
+    ? clamp(raisedFloor.plenumHeight, 0.05, Math.max(0.05, pH - 0.5))
+    : 0;
+  const pMaxCeiling = Math.max(0.1, pH - pFloorY);
+  const pFcMin = Math.min(1.0, pMaxCeiling);
+  const pFcHeight = falseCeiling.enabled
+    ? clamp(falseCeiling.height, pFcMin, pMaxCeiling)
+    : pMaxCeiling;
+  const pCeilingBottomY = pFloorY + pFcHeight;
+  const pUsableHeight = Math.max(0, pCeilingBottomY - pFloorY);
+  const pEffHp = Math.min(pHp, pUsableHeight);
+
   const previewArea = pW * pL;
-  const previewGross = previewArea * pH;
+  const previewRaisedPlenumVol = previewArea * pFloorY;
+  const previewCeilingPlenumVol = previewArea * Math.max(0, pH - pCeilingBottomY);
+  const previewIncludedPlenum =
+    (raisedFloor.enabled && raisedFloor.includePlenumVolume ? previewRaisedPlenumVol : 0) +
+    (falseCeiling.enabled && falseCeiling.includePlenumVolume ? previewCeilingPlenumVol : 0);
+  const previewGross = previewArea * pUsableHeight + previewIncludedPlenum;
   const previewNet = Math.max(0, previewGross - racksVolume);
+  const previewProtectedGross = previewArea * pEffHp + previewIncludedPlenum;
+  const previewProtectedNet = Math.max(0, previewProtectedGross - racksVolume);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -104,7 +137,7 @@ export const RoomModal: React.FC<RoomModalProps> = ({
       width: roundTo(pW, 2),
       length: roundTo(pL, 2),
       height: roundTo(pH, 2),
-      protectedHeight: roundTo(pHp, 2),
+      protectedHeight: roundTo(pEffHp, 2),
     };
     const nextEnv: EnvironmentConfig = {
       elevationMsnm: roundTo(clamp(parse(elevation, environment.elevationMsnm), -500, 9000), 0),
@@ -113,7 +146,31 @@ export const RoomModal: React.FC<RoomModalProps> = ({
       humidityCurrent: roundTo(clamp(parse(humCurrent, environment.humidityCurrent), 0, 100), 1),
       humidityMedian: roundTo(clamp(parse(humMedian, environment.humidityMedian), 0, 100), 1),
     };
-    onSave(nextRoom, nextEnv, agent);
+    const nextFeatures: RoomFeaturesConfig = {
+      falseCeiling: {
+        ...falseCeiling,
+        height: roundTo(
+          falseCeiling.enabled
+            ? pFcHeight
+            : clamp(falseCeiling.height, pFcMin, pMaxCeiling),
+          2
+        ),
+      },
+      raisedFloor: {
+        ...raisedFloor,
+        plenumHeight: roundTo(
+          raisedFloor.enabled
+            ? pFloorY
+            : clamp(raisedFloor.plenumHeight, 0.05, Math.max(0.05, pH - 0.5)),
+          2
+        ),
+      },
+      windows: features.windows,
+      leaks: features.leaks,
+      hvacUnits: features.hvacUnits,
+      prvs: features.prvs,
+    };
+    onSave(nextRoom, nextEnv, agent, nextFeatures);
     onClose();
   };
 
@@ -181,7 +238,7 @@ export const RoomModal: React.FC<RoomModalProps> = ({
     >
       <form id="rv-room-form" onSubmit={handleSubmit} className="space-y-2.5">
         {/* Selector de pestaña solo en móvil para navegación rápida */}
-        <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 md:hidden">
+        <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 md:hidden">
           <button
             type="button"
             onClick={() => setMobileTab('room')}
@@ -191,6 +248,16 @@ export const RoomModal: React.FC<RoomModalProps> = ({
             )}
           >
             Dimensiones y Gas
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileTab('structure')}
+            className={cn(
+              'py-1.5 rounded-lg text-xs font-semibold transition-colors',
+              mobileTab === 'structure' ? 'bg-white dark:bg-slate-900 text-amber-700 dark:text-amber-300 shadow-xs' : 'text-slate-600 dark:text-slate-400'
+            )}
+          >
+            Estructura
           </button>
           <button
             type="button"
@@ -534,12 +601,199 @@ export const RoomModal: React.FC<RoomModalProps> = ({
           </div>
         </div>
 
+        {/* Columna: Estructura (Cielo falso / Piso falso) */}
+        <div className={cn('space-y-2', mobileTab !== 'structure' && 'hidden md:block')}>
+          <div className="flex items-center justify-between">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-amber-700 flex items-center gap-1.5">
+              <Building2 className="w-3.5 h-3.5" />
+              Estructura del Recinto
+            </h3>
+            <span className="text-[10.5px] text-slate-400">Capas internas</span>
+          </div>
+
+          {/* Cielo Falso / Falso Techo */}
+          <div className="px-2.5 py-2.5 rounded-xl bg-amber-50/75 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <label className="flex items-center gap-1.5 text-xs font-semibold text-amber-900 dark:text-amber-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={falseCeiling.enabled}
+                  onChange={(e) => setFalseCeiling({ ...falseCeiling, enabled: e.target.checked })}
+                  className="w-4 h-4 accent-amber-600 rounded"
+                />
+                <Building2 className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                Cielo falso / Falso techo
+              </label>
+            </div>
+            {falseCeiling.enabled && (
+              <div className="space-y-2 pl-6 border-l-2 border-amber-200 dark:border-amber-800">
+                <div>
+                  <label htmlFor="rv-fc-height" className="block text-xs font-medium text-slate-700 dark:text-slate-200 mb-1">
+                    Altura cara inferior (desde piso terminado)
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      id="rv-fc-height"
+                      type="number"
+                      step="0.05"
+                      min={pFcMin}
+                      max={pMaxCeiling}
+                      value={fmtNum(pFcHeight)}
+                      onChange={(e) => setFalseCeiling({ ...falseCeiling, height: Math.max(pFcMin, Math.min(pMaxCeiling, parseFloat(e.target.value) || 0)) })}
+                      className="w-24 h-7 px-2 rounded-md border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 font-mono text-xs font-semibold text-right tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-500/40"
+                    />
+                    <span className="text-[11px] text-amber-700 dark:text-amber-400">m</span>
+                    <CopyButton value={fmtNum(pFcHeight)} label="Altura cielo falso" onCopied={onCopied} className="w-6 h-6" />
+                  </div>
+                  <input
+                    type="range"
+                    className="rv-range"
+                    min={pFcMin}
+                    max={pMaxCeiling}
+                    step="0.05"
+                    value={pFcHeight}
+                    onChange={(e) => setFalseCeiling({ ...falseCeiling, height: parseFloat(e.target.value) })}
+                    aria-label="Altura cielo falso"
+                  />
+                </div>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={falseCeiling.includePlenumVolume}
+                    onChange={(e) => setFalseCeiling({ ...falseCeiling, includePlenumVolume: e.target.checked })}
+                    className="w-4 h-4 accent-amber-600 rounded"
+                  />
+                  <span className="text-xs text-slate-700 dark:text-slate-200">
+                    Incluir plenum superior en volumen protegido
+                  </span>
+                </label>
+                <p className="text-[10.5px] text-amber-800/80 dark:text-amber-300/80">
+                  Volumen del plenum: ~{fmtNum(previewCeilingPlenumVol)} m³ · Cara inferior a Y = {fmtNum(pCeilingBottomY)} m
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* Piso Falso / Piso Flotante / Piso Técnico */}
+          <div className="px-2.5 py-2.5 rounded-xl bg-emerald-50/75 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <label className="flex items-center gap-1.5 text-xs font-semibold text-emerald-900 dark:text-emerald-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={raisedFloor.enabled}
+                  onChange={(e) => setRaisedFloor({ ...raisedFloor, enabled: e.target.checked })}
+                  className="w-4 h-4 accent-emerald-600 rounded"
+                />
+                <Building2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                Piso falso / Piso técnico elevado
+              </label>
+            </div>
+            {raisedFloor.enabled && (
+              <div className="space-y-2 pl-6 border-l-2 border-emerald-200 dark:border-emerald-800">
+                <div>
+                  <label htmlFor="rv-rf-plenum" className="block text-xs font-medium text-slate-700 dark:text-slate-200 mb-1">
+                    Altura del plenum (bajo piso terminado)
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      id="rv-rf-plenum"
+                      type="number"
+                      step="0.05"
+                      min={0.05}
+                      max={Math.max(0.05, pH - 0.5)}
+                      value={fmtNum(pFloorY)}
+                      onChange={(e) => setRaisedFloor({ ...raisedFloor, plenumHeight: Math.max(0.05, Math.min(pH - 0.5, parseFloat(e.target.value) || 0)) })}
+                      className="w-24 h-7 px-2 rounded-md border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-slate-900 font-mono text-xs font-semibold text-right tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+                    />
+                    <span className="text-[11px] text-emerald-700 dark:text-emerald-400">m</span>
+                    <CopyButton value={fmtNum(raisedFloor.plenumHeight)} label="Altura plenum piso falso" onCopied={onCopied} className="w-6 h-6" />
+                  </div>
+                  <input
+                    type="range"
+                    className="rv-range"
+                    min={0.05}
+                    max={Math.max(0.05, pH - 0.5)}
+                    step="0.05"
+                    value={pFloorY}
+                    onChange={(e) => setRaisedFloor({ ...raisedFloor, plenumHeight: parseFloat(e.target.value) })}
+                    aria-label="Altura plenum piso falso"
+                  />
+                </div>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={raisedFloor.includePlenumVolume}
+                    onChange={(e) => setRaisedFloor({ ...raisedFloor, includePlenumVolume: e.target.checked })}
+                    className="w-4 h-4 accent-emerald-600 rounded"
+                  />
+                  <span className="text-xs text-slate-700 dark:text-slate-200">
+                    Incluir plenum inferior en volumen protegido
+                  </span>
+                </label>
+                <p className="text-[10.5px] text-emerald-800/80 dark:text-emerald-300/80">
+                  Volumen del plenum: ~{fmtNum(previewRaisedPlenumVol)} m³ · Piso terminado a Y = {fmtNum(pFloorY)} m
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* Resumen de alturas efectivas */}
+          {(falseCeiling.enabled || raisedFloor.enabled) && (
+            <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+              <div className="text-xs font-bold text-slate-700 dark:text-slate-200 mb-1.5">Resumen de cotas</div>
+              <div className="grid grid-cols-2 gap-2 text-[11px]">
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Piso estructural (Y=0)</span>
+                  <span className="font-mono font-semibold">0.00 m</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Piso terminado (Y)</span>
+                  <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-300">
+                    +{fmtNum(pFloorY)} m
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Altura protegida efectiva</span>
+                  <span className="font-mono font-semibold">{fmtNum(pEffHp)} m</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Cara inf. cielo falso (Y)</span>
+                  <span className="font-mono font-semibold text-amber-700 dark:text-amber-300">
+                    +{fmtNum(pCeilingBottomY)} m
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Techo estructural (Y)</span>
+                  <span className="font-mono font-semibold">{fmtNum(pH)} m</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Altura útil (sala)</span>
+                  <span className="font-mono font-semibold text-sky-700 dark:text-sky-300">
+                    {fmtNum(pUsableHeight)} m
+                  </span>
+                </div>
+              </div>
+              {pHp > pUsableHeight + 1e-4 && (
+                <p className="mt-2 text-[11px] font-medium text-red-700 dark:text-red-300">
+                  ⚠ La altura protegida ({fmtNum(pHp)} m) supera la altura útil ({fmtNum(pUsableHeight)} m); se limitará a {fmtNum(pUsableHeight)} m al guardar.
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+
         {/* Vista previa de cálculos en vivo */}
-        <div className="grid grid-cols-3 gap-2 p-2.5 rounded-xl bg-slate-900 text-white">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-2.5 rounded-xl bg-slate-900 text-white">
           <div>
             <div className="text-[10px] text-slate-400 font-medium">Área</div>
             <div className="font-mono text-sm font-bold tabular-nums text-cyan-300">
               {fmtNum(previewArea)} <span className="text-[10px] font-sans text-slate-400">m²</span>
+            </div>
+          </div>
+          <div>
+            <div className="text-[10px] text-slate-400 font-medium">Volumen útil</div>
+            <div className="font-mono text-sm font-bold tabular-nums text-sky-300">
+              {fmtNum(previewArea * pUsableHeight)} <span className="text-[10px] font-sans text-slate-400">m³</span>
             </div>
           </div>
           <div>
@@ -554,6 +808,16 @@ export const RoomModal: React.FC<RoomModalProps> = ({
               {fmtNum(previewNet)} <span className="text-[10px] font-sans text-slate-400">m³</span>
             </div>
           </div>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[10.5px] text-slate-500 dark:text-slate-400">
+          <span>
+            Plenum piso: <strong className="font-mono text-emerald-700 dark:text-emerald-300">{fmtNum(previewRaisedPlenumVol)} m³</strong> · Plenum cielo:{' '}
+            <strong className="font-mono text-amber-700 dark:text-amber-300">{fmtNum(previewCeilingPlenumVol)} m³</strong> · Incluidos en bruto/neto:{' '}
+            <strong className="font-mono">{fmtNum(previewIncludedPlenum)} m³</strong>
+          </span>
+          <span>
+            Vol. protegido neto: <strong className="font-mono text-slate-700 dark:text-slate-200">{fmtNum(previewProtectedNet)} m³</strong>
+          </span>
         </div>
       </form>
     </Modal>

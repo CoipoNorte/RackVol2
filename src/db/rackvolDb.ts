@@ -85,19 +85,6 @@ function sanitizeRoomFeatures(
     wall === 'north' || wall === 'south' ? room.width : room.length;
   const wallHalf = (wall: WallSide) => Math.max(0, wallLength(wall) / 2);
 
-  const fcRaw = (f.falseCeiling && typeof f.falseCeiling === 'object'
-    ? f.falseCeiling
-    : {}) as Partial<RoomFeaturesConfig['falseCeiling']>;
-  const ceilingMin = Math.min(ROOM_FEATURE_LIMITS.falseCeiling.minHeight, room.height);
-  const falseCeiling = {
-    enabled: boolOr(fcRaw.enabled, def.falseCeiling.enabled),
-    height: clampNum(fcRaw.height, ceilingMin, room.height, def.falseCeiling.height),
-    includePlenumVolume: boolOr(
-      fcRaw.includePlenumVolume,
-      def.falseCeiling.includePlenumVolume
-    ),
-  };
-
   const rfRaw = (f.raisedFloor && typeof f.raisedFloor === 'object'
     ? f.raisedFloor
     : {}) as Partial<RoomFeaturesConfig['raisedFloor']>;
@@ -116,6 +103,26 @@ function sanitizeRoomFeatures(
     includePlenumVolume: boolOr(
       rfRaw.includePlenumVolume,
       def.raisedFloor.includePlenumVolume
+    ),
+  };
+
+  const fcRaw = (f.falseCeiling && typeof f.falseCeiling === 'object'
+    ? f.falseCeiling
+    : {}) as Partial<RoomFeaturesConfig['falseCeiling']>;
+  // La altura del cielo falso se mide desde el piso terminado.
+  const maxCeilingRel = Math.max(0.1, room.height - (raisedFloor.enabled ? raisedFloor.plenumHeight : 0));
+  const ceilingMin = Math.min(ROOM_FEATURE_LIMITS.falseCeiling.minHeight, maxCeilingRel);
+  const falseCeiling = {
+    enabled: boolOr(fcRaw.enabled, def.falseCeiling.enabled),
+    height: clampNum(
+      fcRaw.height,
+      ceilingMin,
+      maxCeilingRel,
+      Math.min(def.falseCeiling.height, maxCeilingRel)
+    ),
+    includePlenumVolume: boolOr(
+      fcRaw.includePlenumVolume,
+      def.falseCeiling.includePlenumVolume
     ),
   };
 

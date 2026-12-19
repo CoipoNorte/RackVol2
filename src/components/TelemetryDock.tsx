@@ -361,14 +361,15 @@ export const TelemetryDock: React.FC<TelemetryDockProps> = ({
     {
       id: 'protectedHeight',
       label: 'H. protegida',
-      value: fmtNum(room.protectedHeight),
+      value: fmtNum(metrics.effectiveProtectedHeight),
       unit: 'm',
-      copyValue: fmtNum(room.protectedHeight),
-      copyLabel: 'Altura protegida (m)',
+      copyValue: fmtNum(metrics.effectiveProtectedHeight),
+      copyLabel: 'Altura protegida efectiva (m)',
       accentBorder: 'border-l-emerald-600 dark:border-l-emerald-400',
       labelColor: 'text-emerald-700 dark:text-emerald-300',
       bgClass: 'bg-emerald-50/70 border-emerald-200/85 dark:bg-emerald-950/50 dark:border-emerald-800/80',
       valueColor: 'text-emerald-950 dark:text-emerald-100',
+      warning: metrics.featureWarnings.length > 0,
       onCopied,
     },
     {
@@ -559,7 +560,7 @@ export const TelemetryDock: React.FC<TelemetryDockProps> = ({
                 <span className="truncate">{fmtNum(metrics.netVolume)} m³</span>
                 <span className="hidden min-[380px]:inline text-slate-300 dark:text-slate-600">·</span>
                 <span className="hidden min-[380px]:inline text-emerald-700 dark:text-emerald-400">
-                  Hp {fmtNum(room.protectedHeight)}m
+                  Hp {fmtNum(metrics.effectiveProtectedHeight)}m
                 </span>
                 <span className="hidden sm:inline text-slate-300 dark:text-slate-600">·</span>
                 <span className="hidden sm:inline text-amber-700 dark:text-amber-400">
@@ -636,6 +637,12 @@ export const TelemetryDock: React.FC<TelemetryDockProps> = ({
           {/* Vista escritorio / tablet: dos paneles inferiores diferenciados */}
           {!isShort && (
           <>
+          {metrics.featureWarnings.length > 0 && (
+            <div className="mb-1 flex items-start gap-1.5 px-2 py-1 rounded-lg bg-amber-50/90 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-[10px] text-amber-900 dark:text-amber-200">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+              <span>{metrics.featureWarnings.join(' · ')}</span>
+            </div>
+          )}
           <div
             className={cn(
               'hidden md:grid gap-2.5 max-w-[1680px] mx-auto',

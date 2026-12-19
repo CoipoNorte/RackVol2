@@ -13,7 +13,9 @@
 | `src/data/trainingData.ts` | 399 | 6 casos prácticos (`TRAINING_SCENARIOS`), 10 preguntas (`QUIZ_QUESTIONS`) y 14 términos (`GLOSSARY_ITEMS`). |
 | `src/utils/cn.ts` | 6 | Helper `clsx` + `tailwind-merge`. |
 | `src/utils/clipboard.ts` | 32 | Copia segura con `navigator.clipboard` y respaldo `textarea` + `execCommand('copy')`. |
-| `src/utils/calculations.ts` | 259 | Volúmenes/áreas (`computeRoomMetrics`), redondeo/formato y generadores de reporte texto/TSV. |
+| `src/utils/calculations.ts` | 337 | Volúmenes/áreas (`computeRoomMetrics` con features), redondeo/formato y generadores de reporte texto/TSV. |
+| `src/utils/roomFeatures.ts` | 142 | Agregados y validaciones de cielo/piso falso y elementos avanzados (`computeRoomFeatureSummary`). |
+| `src/utils/fantestic.ts` | ~470 | Traspaso a FanTestic Integrity: guía de campos, JSON `rackvol-fantestic-handoff/1` y CSV de lecturas manuales con signo. |
 | `src/utils/fanTestAnalysis.ts` | 494 | Regresión log-log por polaridad, `EqLA₁₀`, `EqLA₁₂₅`, `EfLA₄`, matriz QA, generador de curvas sintéticas y parser CSV/TSV. |
 | `src/utils/holdTimeModel.ts` | 198 | Estimación educativa de *Hold Time* (`sharp`, `wide`, `continuous`). |
 | `src/utils/ventingModel.ts` | 366 | Plano neutro (`H_np`), solver por bisección de `EqLA₁₀` máxima admisible, comparativa de 3 modelos, series de decaimiento y screening de sobrepresión/PRV. |
@@ -23,7 +25,8 @@
 | `src/scene/RackVolScene.ts` | 1 294 | Escena Three.js principal, `OrbitControls`, `RoomEnvironment`, `CSS2DRenderer`, iluminación adaptativa claro/oscuro, raycasting, drag-and-drop y ciclo `requestAnimationFrame`. |
 | `src/scene/builders/rackMesh.ts` | 337 | Pool compartido de materiales y construcción por rack (cuerpo, patas, placa, flecha frontal, corona más alto, halo). |
 | `src/scene/builders/blowerDoor.ts` | 400 | Puerta *Fan Test* (marco, bastidor de aluminio, tela roja con orificio circular real, ventilador amarillo giratorio, mangueras, manómetro y zona de despeje). |
-| `src/scene/builders/annotations.ts` | 443 | Ejes `X/Y/Z`, cotas 3D/CSS2D de recinto y rack más alto, etiqueta `Fan Test`, anillo exterior y medallones cardinales (`Sprite` con `depthTest`). |
+| `src/scene/builders/annotations.ts` | 443 | Ejes `X/Y/Z`, cotas 3D/CSS2D de recinto (desde piso terminado) y rack más alto, etiqueta `Fan Test`, anillo exterior y medallones cardinales (`Sprite` con `depthTest`). |
+| `src/scene/builders/roomStructure.ts` | ~360 | Piso falso y cielo falso: plenums, retícula, difusores, etiquetas CSS2D, marcadores de cota y `updateRoomStructureVisibility`. |
 | `src/scene/builders/inertGasSim.ts` | 667 | Simulación volumétrica en 3 fases (boquillas, envolvente GLSL con FBM, interfase, estratos y partículas). |
 | `src/scene/builders/airflowSim.ts` | 467 | Simulación de presurización (`+Pa`) y despresurización (`-Pa`) con pluma GLSL, curvas, flechas, partículas y anillos de fuga escalados por `F`. |
 | `src/components/TopBar.tsx` | 766 | Carrusel superior de una sola fila (sin título), táctil y arrastrable con ratón + inercia + rueda horizontal inmediata. |
@@ -31,13 +34,13 @@
 | `src/components/TelemetryDock.tsx` | 699 | Panel inferior arrastrable/ocultable con 12 métricas y chips `X/Z/Y` con copiado rápido; cambia a chips en 1 fila cuando `height < 480px`. |
 | `src/components/Modal.tsx` | 101 | Contenedor modal accesible (`role="dialog"`, cierra con `Esc` y clic en backdrop, estilo *bottom sheet* en móvil). |
 | `src/components/CopyButton.tsx` | 60 | Botón reutilizable con feedback de check verde por 1.4 s. |
-| `src/components/modals/RoomModal.tsx` | 561 | Edición del recinto, altura protegida, parámetros ambientales y selector de agente (agrupado en inertes/halocarbonos). |
+| `src/components/modals/RoomModal.tsx` | ~900 | Edición del recinto (dimensiones, altura protegida), estructura (cielo/piso falso con vista previa de plenums), parámetros ambientales y selector de agente. |
 | `src/components/modals/DoorModal.tsx` | 286 | Mini-plano para ubicar puerta en 4 paredes, desplazamiento, tamaño y giro del ventilador (cambios en vivo). |
 | `src/components/modals/RackEditModal.tsx` | 409 | Edición individual de rack (id, medidas, presets, rotación, X/Z, duplicar, eliminar). |
 | `src/components/modals/RackListModal.tsx` | 317 | Inventario completo, alta heredando el último rack creado, presets y vaciar sala. |
 | `src/components/modals/LayoutModal.tsx` | 547 | 10 modalidades de ordenamiento (4 clásicas + 6 avanzadas) con mini-planos SVG, controles y botón **Deshacer**. |
-| `src/components/modals/SummaryModal.tsx` | 215 | Ficha Fan Test completa con copiado individual y exportación masiva (Texto, TSV Excel, JSON). |
-| `src/components/modals/SettingsModal.tsx` | 309 | Tema claro/oscuro, capas 3D (cotas, grilla, boquillas), opacidad de vidrio y respaldo/importación `.json`. |
+| `src/components/modals/SummaryModal.tsx` | ~420 | Ficha Fan Test completa con métricas de plenums/advertencias, traspaso FanTestic (guía/JSON/CSV) y exportación masiva (Texto, TSV Excel, JSON). |
+| `src/components/modals/SettingsModal.tsx` | ~650 | Secciones de Configuración: Apariencia (tema, capas implementadas, opacidad), Panel inferior, Ayuda, Teclado y Datos (respaldo/importación `.json`). |
 | `src/components/modals/SimulatorModal.tsx` | 208 | Contenedor modal con 4 pestañas (`Aire y PRV`, `Ensayo Q-P`, `Agentes`, `Aprender`). |
 | `src/components/simulator/FlowAndHoldTab.tsx` | 534 | Controles `+Pa/-Pa/gas`, perfiles `EqLA₁₀`, sliders, comparativa de 3 modelos, gráficos y screening `PRV`. |
 | `src/components/simulator/ReadingsTab.tsx` | 652 | Protocolo `NFPA 2001`/`ISO 14520`, baseline, matriz QA, checklist, importador CSV/TSV, gráfico log-log, asistente `BCLA → F` y predictor `Q = k₁·ΔPⁿ`. |
@@ -49,14 +52,14 @@
 
 ## 2. Flujo de estado y ciclo de vida
 
-1. **Fuente única de verdad:** `App.tsx` mantiene `workspace: WorkspaceState`.
+1. **Fuente única de verdad:** `App.tsx` mantiene `workspace: WorkspaceState` (incluye `features` para cielo/piso falso).
 2. **Referencia fresca:** `latestWorkspaceRef` permite que callbacks memorizados (`useCallback`) lean el estado más reciente sin reconstruir handlers ni desincronizar eventos del visor 3D.
 3. **Hidratación y guardado automático:**
    - Al montar, `loadWorkspace()` lee de `IndexedDB` (o `localStorage` / defaults).
    - Cada cambio en `workspace` (si `hydrated === true`) dispara un guardado debounced de **180 ms**.
    - Un listener `beforeunload` ejecuta un guardado inmediato del último estado.
 4. **Derivaciones memoizadas (`useMemo`):**
-   - `metrics` ← `computeRoomMetrics(workspace.room, workspace.racks)`
+   - `metrics` ← `computeRoomMetrics(workspace.room, workspace.racks, workspace.features)`
    - `fanTestResults` ← `computeFanTestResults(...)`
    - `selectedRack`, `editingRack`, `effectiveNextTemplate` (si no hay racks usa `DEFAULT_RACK_TEMPLATE`; si hay racks usa `workspace.lastRackTemplate`).
 5. **Puente React ↔ Three.js (`Viewport3D.tsx`):**

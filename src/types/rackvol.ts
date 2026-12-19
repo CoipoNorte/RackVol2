@@ -445,6 +445,17 @@ export interface RoomMetrics {
   tallestTiedCount: number;
   racksAboveProtected: RackItem[];
   racksAboveCeiling: RackItem[];
+  // Estructura avanzada del recinto (piso falso / cielo falso)
+  finishedFloorY: number;
+  ceilingBottomY: number;
+  usableHeight: number;
+  usableVolume: number;
+  effectiveProtectedHeight: number;
+  raisedFloorPlenumVolume: number;
+  ceilingPlenumVolume: number;
+  plenumVolume: number;
+  includedPlenumVolume: number;
+  featureWarnings: string[];
 }
 
 export interface LayoutOptions {

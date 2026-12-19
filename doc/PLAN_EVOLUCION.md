@@ -1,6 +1,6 @@
 # Plan de evolución — Recinto avanzado, teclado, ayudas de posicionamiento y Configuración
 
-**Estado:** checklist maestro (S0–S2 completados y desplegados) · **Creado:** 2026-12-18
+**Estado:** checklist maestro (S0–S2 y S4 completados y desplegados; S3 y S5–S7 pendientes) · **Creado:** 2026-12-18
 **Política de cierre:** cada segmento se implementa, se verifica con `npx tsc --noEmit` + `npm run build` y se publica con `./deploy.sh "mensaje"` (push forzado a `main` + despliegue forzado a `gh-pages`). No hay pruebas locales del usuario.
 
 Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` completado y desplegado.
@@ -79,13 +79,14 @@ Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` completado y desplegado.
 
 ## Segmento 4 — Recinto: estructura (cielo falso y piso falso)
 
-- [ ] Ampliar `RoomModal.tsx` a pestañas: **Dimensiones**, **Estructura**, **Ventanas y fugas**, **Climatización y PRV**, **Ambiente y agente** (móvil: mismas pestañas; escritorio: navegación clara).
-- [ ] **Cielo falso:** activar, altura de cara inferior (m), opción de incluir plenum en volumen, visualización de losa/retícula suspendida, cota y etiqueta `H. cielo falso`; limitar `protectedHeight ≤ altura de cielo falso` con aviso.
-- [ ] **Piso falso:** activar, altura del plenum (m), volumen de plenum, visualización de tarima técnicas con retícula y cota `H. piso falso`; racks se apoyan en el piso terminado.
-- [ ] Nuevo builder `src/scene/builders/roomStructure.ts` con liberación completa de geometrías/materiales/texturas; integrarlo en `RackVolScene` sin recrear la escena completa (solo cuando cambie la firma de features).
-- [ ] Capas de visibilidad en `AppPreferences`/Configuración para cielo falso y piso falso.
-- [ ] Métricas/reportes: `V_plenum_cielo`, `V_plenum_piso`, `V_sala_util`, advertencias si `protectedHeight` supera cielo falso; actualizar textos de ficha (`calculations.ts`) y `doc/` al cerrar.
-- [ ] `./deploy.sh` del segmento. **Criterio:** activar/desactivar ambas capas no rompe el render ni el arrastre; volúmenes y cotas son coherentes; `tsc` estricto pasa.
+- [x] Ampliar `RoomModal.tsx` a pestañas para el alcance de S4: **Dimensiones y Gas**, **Estructura** y **Ambiente (Fan Test)** (selector móvil; en escritorio columnas visibles con la estructura integrada). Las pestañas de **Ventanas y fugas** y **Climatización y PRV** se añadirán junto con su CRUD en S5 y S6.
+- [x] **Cielo falso:** activar, altura de cara inferior medida desde el piso terminado (m), opción de incluir plenum en volumen, visualización de losa/retícula suspendida, cota y etiqueta; limitar `protectedHeight ≤ altura útil` con aviso.
+- [x] **Piso falso:** activar, altura del plenum (m), volumen de plenum, visualización de tarima técnica con retícula y cota; los racks se apoyan en el piso terminado.
+- [x] Nuevo builder `src/scene/builders/roomStructure.ts` con liberación completa de geometrías/materiales/texturas; integrarlo en `RackVolScene` sin recrear la escena completa (solo cuando cambie la firma de features).
+- [x] Capas de visibilidad en `AppPreferences`/Configuración para cielo falso y piso falso (las capas de S5–S6 quedan reservadas en el esquema y ocultas en la UI).
+- [x] Métricas/reportes: `V_plenum_cielo`, `V_plenum_piso`, `V_sala_util`, advertencias si `protectedHeight` supera la altura útil; actualizar ficha (`calculations.ts`, `SummaryModal.tsx`, `TelemetryDock.tsx`) y `doc/`.
+- [x] Integración inicial de traspaso a **FanTestic Integrity** (`src/utils/fantestic.ts`): guía de campos copiable/`.txt`, JSON `rackvol-fantestic-handoff/1` y CSV de lecturas manuales con signo FanTestic (sin DEMO, sin fabricar `.fxml`).
+- [x] `./deploy.sh` del segmento. **Criterio:** activar/desactivar ambas capas no rompe el render ni el arrastre; volúmenes y cotas son coherentes; `tsc` estricto pasa.
 
 ## Segmento 5 — Recinto: ventanas y fugas
 

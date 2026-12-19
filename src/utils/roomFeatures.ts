@@ -1,4 +1,5 @@
 import {
+  ROOM_FEATURE_LIMITS,
   RoomConfig,
   RoomFeaturesConfig,
 } from '../types/rackvol';
@@ -51,21 +52,27 @@ export function computeRoomFeatureSummary(
     ? clamp(features.raisedFloor.plenumHeight, 0, Math.max(0, room.height - 0.5))
     : 0;
 
+  // La altura del cielo falso se mide desde el piso terminado (sobre el plenum del piso falso).
   const ceilingEnabled = features.falseCeiling.enabled;
-  const ceilingBottom = ceilingEnabled
+  const maxCeilingRel = Math.max(0.1, room.height - raisedPlenum);
+  const ceilingRel = ceilingEnabled
     ? clamp(
         features.falseCeiling.height,
-        Math.min(room.height, raisedPlenum + 0.5),
-        room.height
+        Math.min(ROOM_FEATURE_LIMITS.falseCeiling.minHeight, maxCeilingRel),
+        maxCeilingRel
       )
-    : room.height;
+    : maxCeilingRel;
+  const ceilingBottom = raisedPlenum + ceilingRel;
 
   const usableHeight = Math.max(0, ceilingBottom - raisedPlenum);
   const effectiveProtectedHeight = clamp(room.protectedHeight, 0, usableHeight);
 
-  if (ceilingEnabled && room.protectedHeight > usableHeight + 1e-6) {
+  if ((ceilingEnabled || raisedEnabled) && room.protectedHeight > usableHeight + 1e-6) {
+    const limiting = ceilingEnabled
+      ? 'la cara inferior del cielo falso'
+      : 'el piso terminado';
     warnings.push(
-      `La altura protegida (${room.protectedHeight.toFixed(2)} m) supera la altura útil bajo el cielo falso (${usableHeight.toFixed(2)} m).`
+      `La altura protegida (${room.protectedHeight.toFixed(2)} m) supera la altura útil hasta ${limiting} (${usableHeight.toFixed(2)} m).`
     );
   }
   if (raisedEnabled && features.raisedFloor.plenumHeight >= room.height - 0.5) {
@@ -111,6 +118,8 @@ export function computeRoomFeatureSummary(
     finishedFloorY: raisedPlenum,
     ceilingBottomY: ceilingBottom,
     usableHeight,
+    // `ceilingBottomY` es absoluto desde el piso estructural; la altura relativa al
+    // piso terminado es `usableHeight`.
     raisedFloorPlenumVolume,
     ceilingPlenumVolume,
     plenumVolume,

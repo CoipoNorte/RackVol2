@@ -1,10 +1,12 @@
 import React, { useRef, useState } from 'react';
 import {
+  Building2,
   Database,
   Download,
   Eye,
   Grid3x3,
   Keyboard,
+  Layers,
   LifeBuoy,
   Moon,
   PanelBottom,
@@ -269,6 +271,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   icon: Wind,
                   checked: preferences.showNozzles,
                 },
+                {
+                  key: 'showFalseCeiling' as const,
+                  label: 'Mostrar cielo falso y plenum superior',
+                  icon: Layers,
+                  checked: preferences.showFalseCeiling,
+                },
+                {
+                  key: 'showRaisedFloor' as const,
+                  label: 'Mostrar piso falso y plenum inferior',
+                  icon: Building2,
+                  checked: preferences.showRaisedFloor,
+                },
               ].map((item) => {
                 const Icon = item.icon;
                 return (
@@ -294,6 +308,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </label>
                 );
               })}
+
+              <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug">
+                Las capas de ventanas, fugas, climatización y PRV se añadirán cuando existan
+                esos elementos en el recinto (segmentos 5 y 6).
+              </p>
 
               <div className="pt-2 border-t border-slate-200 dark:border-slate-700 space-y-1">
                 <div className="flex justify-between text-xs">

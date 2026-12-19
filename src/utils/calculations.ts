@@ -4,11 +4,13 @@ import {
   INTEGRITY_STANDARD_META,
   RackItem,
   RoomConfig,
+  RoomFeaturesConfig,
   RoomMetrics,
   WALL_META,
   WorkspaceState,
 } from '../types/rackvol';
 import { computeFanTestResults } from './physics';
+import { computeRoomFeatureSummary } from './roomFeatures';
 import { computeVentingEstimate, solveMaxAllowableEla10 } from './ventingModel';
 
 export function roundTo(value: number, decimals = 2): number {
@@ -25,17 +27,45 @@ export function computeRackVolume(rack: Pick<RackItem, 'width' | 'depth' | 'heig
   return rack.width * rack.depth * rack.height;
 }
 
-export function computeRoomMetrics(room: RoomConfig, racks: RackItem[]): RoomMetrics {
+export function computeRoomMetrics(
+  room: RoomConfig,
+  racks: RackItem[],
+  features?: RoomFeaturesConfig
+): RoomMetrics {
   const width = Math.max(0, room.width);
   const length = Math.max(0, room.length);
   const height = Math.max(0, room.height);
-  const protectedH = Math.max(0, Math.min(room.protectedHeight, height));
+  const featureSummary = features ? computeRoomFeatureSummary(room, features) : null;
+
+  const finishedFloorY = featureSummary?.finishedFloorY ?? 0;
+  const ceilingBottomY = featureSummary?.ceilingBottomY ?? height;
+  const usableHeight = Math.max(0, ceilingBottomY - finishedFloorY);
+  const boxProtectedH = Math.max(0, Math.min(room.protectedHeight, height));
+  // La altura protegida se mide desde el piso terminado y se limita al espacio útil.
+  const protectedH = featureSummary
+    ? Math.max(0, Math.min(room.protectedHeight, usableHeight))
+    : boxProtectedH;
 
   const floorArea = width * length;
   const perimeter = 2 * (width + length);
   const envelopeArea = 2 * floorArea + perimeter * height;
-  const grossVolume = floorArea * height;
-  const protectedGrossVolume = floorArea * protectedH;
+
+  const raisedFloorPlenumVolume = featureSummary?.raisedFloorPlenumVolume ?? 0;
+  const ceilingPlenumVolume = featureSummary?.ceilingPlenumVolume ?? 0;
+  const plenumVolume = featureSummary?.plenumVolume ?? 0;
+  const includeRaisedPlenum = Boolean(
+    features?.raisedFloor.enabled && features.raisedFloor.includePlenumVolume
+  );
+  const includeCeilingPlenum = Boolean(
+    features?.falseCeiling.enabled && features.falseCeiling.includePlenumVolume
+  );
+  const includedPlenumVolume =
+    (includeRaisedPlenum ? raisedFloorPlenumVolume : 0) +
+    (includeCeilingPlenum ? ceilingPlenumVolume : 0);
+
+  const usableVolume = floorArea * usableHeight;
+  const grossVolume = usableVolume + includedPlenumVolume;
+  const protectedGrossVolume = floorArea * protectedH + includedPlenumVolume;
 
   let racksVolume = 0;
   let protectedRacksVolume = 0;
@@ -61,7 +91,7 @@ export function computeRoomMetrics(room: RoomConfig, racks: RackItem[]): RoomMet
     if (rack.height > protectedH + 1e-4) {
       racksAboveProtected.push(rack);
     }
-    if (rack.height > height + 1e-4) {
+    if (rack.height > height + 1e-4 || rack.height > usableHeight + 1e-4) {
       racksAboveCeiling.push(rack);
     }
   }
@@ -85,6 +115,16 @@ export function computeRoomMetrics(room: RoomConfig, racks: RackItem[]): RoomMet
     tallestTiedCount,
     racksAboveProtected,
     racksAboveCeiling,
+    finishedFloorY,
+    ceilingBottomY,
+    usableHeight,
+    usableVolume,
+    effectiveProtectedHeight: protectedH,
+    raisedFloorPlenumVolume,
+    ceilingPlenumVolume,
+    plenumVolume,
+    includedPlenumVolume,
+    featureWarnings: featureSummary?.warnings ?? [],
   };
 }
 
@@ -108,25 +148,49 @@ export function buildTextReport(state: WorkspaceState, metrics: RoomMetrics): st
     ftRes.flowCoefficientM3hPerPaN,
     ftRes.leakExponent
   );
+  const features = state.features;
+  const featureSummary = features
+    ? computeRoomFeatureSummary(room, features)
+    : null;
+  const featureLines = features
+    ? [
+        ``,
+        `[Estructura del Recinto · cielo falso / piso falso]`,
+        `Cielo falso: ${features.falseCeiling.enabled ? 'activado' : 'desactivado'} · altura desde piso terminado ${fmtNum(features.falseCeiling.enabled ? metrics.usableHeight : room.height)} m · cara inferior Y=${fmtNum(metrics.ceilingBottomY)} m · plenum ${fmtNum(metrics.ceilingPlenumVolume)} m³ (${features.falseCeiling.includePlenumVolume ? 'incluido' : 'no incluido'} en volumen bruto/protegido)`,
+        `Piso falso: ${features.raisedFloor.enabled ? 'activado' : 'desactivado'} · piso terminado Y=${fmtNum(metrics.finishedFloorY)} m · plenum ${fmtNum(metrics.raisedFloorPlenumVolume)} m³ (${features.raisedFloor.includePlenumVolume ? 'incluido' : 'no incluido'} en volumen bruto/protegido)`,
+        `Altura útil entre piso terminado y cielo falso: ${fmtNum(metrics.usableHeight)} m`,
+        `Volumen de la sala útil: ${fmtNum(metrics.usableVolume)} m³`,
+        `Volumen de plenums incluido en bruto/neto: ${fmtNum(metrics.includedPlenumVolume)} m³`,
+        `Fugas configuradas: inferior ${fmtNum(featureSummary?.leakLowerAreaCm2 ?? 0, 1)} cm² · superior ${fmtNum(featureSummary?.leakUpperAreaCm2 ?? 0, 1)} cm² · F propuesto ${featureSummary?.leakLowerFraction === null || featureSummary?.leakLowerFraction === undefined ? '—' : fmtNum(featureSummary.leakLowerFraction, 2)}`,
+        `Ventanas configuradas: ${features.windows.length} (área ${fmtNum(featureSummary?.windowArea ?? 0)} m²) · HVAC: ${features.hvacUnits.length} · PRV: ${featureSummary?.prvInstalledAreaCm2 ? fmtNum(featureSummary.prvInstalledAreaCm2, 1) + ' cm² instalados' : 'sin PRV configuradas'}`,
+        ...(metrics.featureWarnings.length > 0
+          ? [`Advertencias: ${metrics.featureWarnings.join(' | ')}`]
+          : []),
+      ]
+    : [];
+
   const lines = [
     `=== RackVol · Resumen Fan Test Integrity ===`,
     `Recinto: ${room.name}`,
     `Agente de referencia: ${gasAgent} (${getGasAgentSpec(gasAgent).note} · ${AGENT_CATEGORY_META[getGasAgentSpec(gasAgent).category].short} · GWP ${getGasAgentSpec(gasAgent).gwp} · ODP ${getGasAgentSpec(gasAgent).odp})`,
+    `Nota: herramienta de pre-diseño educativo. Los cálculos de retención, plano neutro y PRV son estimaciones de screening; no sustituyen FanTestic Integrity ni la aprobación del AHJ.`,
     ``,
     `[Dimensiones del Recinto]`,
     `Ancho (X): ${fmtNum(room.width)} m`,
     `Largo (Z): ${fmtNum(room.length)} m`,
     `Alto (Y): ${fmtNum(room.height)} m`,
-    `Altura protegida: ${fmtNum(room.protectedHeight)} m`,
+    `Altura protegida configurada: ${fmtNum(room.protectedHeight)} m`,
+    `Altura protegida efectiva: ${fmtNum(metrics.effectiveProtectedHeight)} m`,
     `Área de planta: ${fmtNum(metrics.floorArea)} m²`,
     `Perímetro: ${fmtNum(metrics.perimeter)} m`,
     `Área envolvente total: ${fmtNum(metrics.envelopeArea)} m²`,
+    ...featureLines,
     ``,
     `[Volúmenes]`,
     `Volumen bruto: ${fmtNum(metrics.grossVolume)} m³`,
     `Volumen ocupado por racks (${racks.length}): ${fmtNum(metrics.racksVolume)} m³ (${fmtNum(metrics.occupancyPct, 1)}%)`,
     `Volumen neto: ${fmtNum(metrics.netVolume)} m³`,
-    `Volumen neto protegido (0–${fmtNum(room.protectedHeight)} m): ${fmtNum(metrics.protectedNetVolume)} m³`,
+    `Volumen neto protegido (piso terminado → ${fmtNum(metrics.effectiveProtectedHeight)} m): ${fmtNum(metrics.protectedNetVolume)} m³`,
     metrics.tallestRack
       ? `Rack más alto: ${metrics.tallestRack.label} — ${fmtNum(metrics.tallestRack.height)} m (${fmtNum(metrics.tallestRack.width)} × ${fmtNum(metrics.tallestRack.depth)} m)`
       : `Rack más alto: Sin racks`,
@@ -207,14 +271,27 @@ export function buildTsvReport(state: WorkspaceState, metrics: RoomMetrics): str
     ['Largo (Z)', fmtNum(room.length), 'm'],
     ['Alto (Y)', fmtNum(room.height), 'm'],
     ['Altura protegida', fmtNum(room.protectedHeight), 'm'],
+    ['Altura protegida efectiva', fmtNum(metrics.effectiveProtectedHeight), 'm'],
+    ['Piso terminado (Y)', fmtNum(metrics.finishedFloorY), 'm'],
+    ['Cara inferior cielo falso (Y)', fmtNum(metrics.ceilingBottomY), 'm'],
+    ['Altura útil (sala)', fmtNum(metrics.usableHeight), 'm'],
     ['Área de planta', fmtNum(metrics.floorArea), 'm²'],
     ['Perímetro', fmtNum(metrics.perimeter), 'm'],
     ['Área envolvente', fmtNum(metrics.envelopeArea), 'm²'],
+    ['Volumen sala útil', fmtNum(metrics.usableVolume), 'm³'],
+    ['Volumen plenum cielo falso', fmtNum(metrics.ceilingPlenumVolume), 'm³'],
+    ['Volumen plenum piso falso', fmtNum(metrics.raisedFloorPlenumVolume), 'm³'],
+    ['Volumen plenums incluido', fmtNum(metrics.includedPlenumVolume), 'm³'],
     ['Volumen bruto', fmtNum(metrics.grossVolume), 'm³'],
     ['Cantidad de racks', String(racks.length), 'u'],
     ['Volumen racks', fmtNum(metrics.racksVolume), 'm³'],
     ['Volumen neto', fmtNum(metrics.netVolume), 'm³'],
     ['Volumen neto protegido', fmtNum(metrics.protectedNetVolume), 'm³'],
+    [
+      'Advertencias de estructura',
+      metrics.featureWarnings.length > 0 ? metrics.featureWarnings.join(' | ') : 'Ninguna',
+      '',
+    ],
     ['Rack más alto', metrics.tallestRack ? fmtNum(metrics.tallestRack.height) : '0.00', 'm'],
     ['Altura geológica', fmtNum(environment.elevationMsnm, 0), 'msnm'],
     ['Temperatura actual', fmtNum(environment.tempCurrent, 1), '°C'],

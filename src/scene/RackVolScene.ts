@@ -4,15 +4,18 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import {
   AirflowMode,
+  createDefaultRoomFeatures,
   DoorConfig,
   GasSimStatus,
   HoldModel,
   RackItem,
   RoomConfig,
+  RoomFeaturesConfig,
   ThemeMode,
   WallSide,
 } from '../types/rackvol';
 import { clampDoorToRoom, resolveRackDragPosition, Vec2 } from '../utils/rackLayout';
+import { computeRoomFeatureSummary, RoomFeatureSummary } from '../utils/roomFeatures';
 import { AirflowSimulation } from './builders/airflowSim';
 import {
   buildRoomAnnotations,
@@ -28,6 +31,11 @@ import {
   RackMaterialPool,
   RackVisual,
 } from './builders/rackMesh';
+import {
+  buildRoomStructure,
+  RoomStructureMeshes,
+  updateRoomStructureVisibility,
+} from './builders/roomStructure';
 import {
   BlowerClothTextures,
   createBlowerClothTextures,
@@ -114,6 +122,8 @@ export class RackVolScene {
   // Estado sincronizado
   private room: RoomConfig;
   private door: DoorConfig;
+  private features: RoomFeaturesConfig = createDefaultRoomFeatures();
+  private structureSummary: RoomFeatureSummary | null = null;
   private racks: RackItem[] = [];
   private selectedRackId: string | null = null;
   private hoveredRackId: string | null = null;
@@ -121,6 +131,12 @@ export class RackVolScene {
   private tallestTiedCount = 0;
   private roomSig = '';
   private tallestSig = '';
+  private featuresSig = '';
+  private showRaisedFloor = true;
+  private showFalseCeiling = true;
+
+  // Estructura del recinto (cielo falso, piso falso)
+  private roomStructure: RoomStructureMeshes | null = null;
 
   // Interacción
   private raycaster = new THREE.Raycaster();
@@ -354,11 +370,17 @@ export class RackVolScene {
     racks: RackItem[],
     selectedRackId: string | null,
     tallestRack: RackItem | null,
-    tallestTiedCount: number
+    tallestTiedCount: number,
+    features?: RoomFeaturesConfig
   ): void {
     const prevRoom = this.room;
     this.room = { ...room };
     this.door = clampDoorToRoom(door, room);
+    if (features) {
+      this.features = features;
+    }
+    this.structureSummary = computeRoomFeatureSummary(this.room, this.features);
+    this.floorPlane.constant = -this.structureSummary.finishedFloorY;
     this.racks = racks;
     this.selectedRackId = selectedRackId;
     this.tallestRackId = tallestRack?.id ?? null;
@@ -375,7 +397,8 @@ export class RackVolScene {
       this.door.height.toFixed(3),
     ].join('|');
 
-    if (nextRoomSig !== this.roomSig) {
+    const roomGeometryChanged = nextRoomSig !== this.roomSig;
+    if (roomGeometryChanged) {
       const sizeChangedSignificantly =
         this.roomSig !== '' &&
         (Math.abs(prevRoom.width - room.width) > 1.2 ||
@@ -386,6 +409,13 @@ export class RackVolScene {
       if (sizeChangedSignificantly) {
         this.setCameraPreset('iso', true);
       }
+    }
+
+    // Reconstruir la estructura del recinto si cambian las capas o la geometría
+    const nextFeaturesSig = JSON.stringify(this.features);
+    if (nextFeaturesSig !== this.featuresSig || roomGeometryChanged) {
+      this.featuresSig = nextFeaturesSig;
+      this.rebuildRoomStructure(this.features);
     }
 
     this.syncRacks();
@@ -404,12 +434,20 @@ export class RackVolScene {
     showGrid: boolean;
     showNozzles: boolean;
     glassOpacityScale: number;
+    showFalseCeiling: boolean;
+    showRaisedFloor: boolean;
+    showWindows: boolean;
+    showLeaks: boolean;
+    showHvac: boolean;
+    showPrv: boolean;
   }): void {
     const themeChanged = opts.theme !== this.theme;
     this.theme = opts.theme;
     this.showGrid = opts.showGrid;
     this.showNozzles = opts.showNozzles;
     this.glassOpacityScale = opts.glassOpacityScale;
+    this.showRaisedFloor = opts.showRaisedFloor;
+    this.showFalseCeiling = opts.showFalseCeiling;
 
     const isDark = opts.theme === 'dark';
     const bgHex = isDark ? '#0b1220' : '#e4ebf2';
@@ -455,14 +493,37 @@ export class RackVolScene {
       this.nozzlesGroup.visible = opts.showNozzles;
     }
 
+    // Actualizar visibilidad de la estructura del recinto
+    if (this.roomStructure) {
+      updateRoomStructureVisibility(this.roomStructure, {
+        showRaisedFloor: opts.showRaisedFloor,
+        showFalseCeiling: opts.showFalseCeiling,
+      });
+    }
+
     if (themeChanged && this.doorRig) {
       if (this.roomAnnotations) {
         this.scene.remove(this.roomAnnotations.group);
         this.roomAnnotations.dispose();
       }
-      this.roomAnnotations = buildRoomAnnotations(this.room, this.doorRig.tagAnchor, isDark);
+      this.roomAnnotations = buildRoomAnnotations(
+        this.room,
+        this.doorRig.tagAnchor,
+        isDark,
+        {
+          finishedFloorY: this.structureSummary?.finishedFloorY ?? 0,
+          effectiveProtectedHeight:
+            this.structureSummary?.effectiveProtectedHeight ??
+            Math.min(this.room.protectedHeight, this.room.height),
+        }
+      );
       this.roomAnnotations.group.visible = this.annotationsVisible;
       this.scene.add(this.roomAnnotations.group);
+    }
+
+    // Reconstruir estructura si cambió el tema (colores de materiales)
+    if (themeChanged) {
+      this.rebuildRoomStructure(this.features);
     }
   }
 
@@ -592,7 +653,10 @@ export class RackVolScene {
     const W = this.room.width;
     const L = this.room.length;
     const H = this.room.height;
-    const Hp = Math.max(0.2, Math.min(this.room.protectedHeight, H));
+    const summary =
+      this.structureSummary ?? computeRoomFeatureSummary(this.room, this.features);
+    const floorY = summary.finishedFloorY;
+    const Hp = Math.max(0.01, summary.effectiveProtectedHeight);
 
     // Ajustar niebla, retícula y cámara de sombras al tamaño del recinto
     const span = Math.max(W, L, H);
@@ -776,8 +840,8 @@ export class RackVolScene {
         const uv = geo.attributes.uv;
         for (let i = 0; i < uv.count; i++) {
           const vy = uv.getY(i);
-          const worldY = y0 + vy * segH;
-          uv.setXY(i, uv.getX(i) * (segW / 4.0), worldY / Math.max(0.01, Hp));
+          const localY = y0 + vy * segH - floorY;
+          uv.setXY(i, uv.getX(i) * (segW / 4.0), localY / Math.max(0.01, Hp));
         }
         uv.needsUpdate = true;
         const mesh = new THREE.Mesh(geo, this.protectedBandMat);
@@ -793,14 +857,15 @@ export class RackVolScene {
         this.roomGroup.add(mesh);
       };
 
+      const protTop = floorY + Hp;
       if (hasDoor) {
-        placeProtSeg(inset, d0, 0.01, Hp);
-        placeProtSeg(d1, wallLen - inset, 0.01, Hp);
-        if (Hp > this.door.height + 0.02) {
-          placeProtSeg(d0, d1, this.door.height, Hp);
+        placeProtSeg(inset, d0, floorY + 0.01, protTop);
+        placeProtSeg(d1, wallLen - inset, floorY + 0.01, protTop);
+        if (protTop > this.door.height + 0.02) {
+          placeProtSeg(d0, d1, Math.max(floorY + 0.01, this.door.height), protTop);
         }
       } else {
-        placeProtSeg(inset, wallLen - inset, 0.01, Hp);
+        placeProtSeg(inset, wallLen - inset, floorY + 0.01, protTop);
       }
     };
 
@@ -821,18 +886,19 @@ export class RackVolScene {
         side: THREE.DoubleSide,
       })
     );
+    const protTopY = floorY + Hp;
     const protPlane = new THREE.Mesh(protPlaneGeo, protPlaneMat);
-    protPlane.position.set(W / 2, Hp, L / 2);
+    protPlane.position.set(W / 2, protTopY, L / 2);
     protPlane.renderOrder = 4;
     this.roomGroup.add(protPlane);
 
-    // Borde perimetral discontinuo nítido en y = Hp
+    // Borde perimetral discontinuo nítido en la cota superior protegida
     const pPts = [
-      new THREE.Vector3(0.02, Hp, 0.02),
-      new THREE.Vector3(W - 0.02, Hp, 0.02),
-      new THREE.Vector3(W - 0.02, Hp, L - 0.02),
-      new THREE.Vector3(0.02, Hp, L - 0.02),
-      new THREE.Vector3(0.02, Hp, 0.02),
+      new THREE.Vector3(0.02, protTopY, 0.02),
+      new THREE.Vector3(W - 0.02, protTopY, 0.02),
+      new THREE.Vector3(W - 0.02, protTopY, L - 0.02),
+      new THREE.Vector3(0.02, protTopY, L - 0.02),
+      new THREE.Vector3(0.02, protTopY, 0.02),
     ];
     const pLineGeo = track(new THREE.BufferGeometry().setFromPoints(pPts));
     const pLineMat = track(
@@ -854,7 +920,7 @@ export class RackVolScene {
     const markerMat = track(new THREE.MeshBasicMaterial({ color: '#059669' }));
     for (const [cx, cz] of corners) {
       const mk = new THREE.Mesh(markerGeo, markerMat);
-      mk.position.set(cx, Hp, cz);
+      mk.position.set(cx, protTopY, cz);
       this.roomGroup.add(mk);
     }
 
@@ -870,7 +936,10 @@ export class RackVolScene {
     const nCols = Math.max(1, Math.min(3, Math.round(W / 3.2)));
     const nRows = Math.max(1, Math.min(3, Math.round(L / 3.6)));
     const nozzlePositions: THREE.Vector3[] = [];
-    const pipeY = H - 0.05;
+    const pipeCeilingY = this.features.falseCeiling.enabled
+      ? summary.ceilingBottomY
+      : H;
+    const pipeY = Math.max(floorY + 0.3, Math.min(H - 0.05, pipeCeilingY - 0.05));
 
     const nozzlesGrp = new THREE.Group();
     nozzlesGrp.name = 'nozzles-network';
@@ -926,10 +995,41 @@ export class RackVolScene {
     this.roomAnnotations = buildRoomAnnotations(
       this.room,
       this.doorRig.tagAnchor,
-      this.theme === 'dark'
+      this.theme === 'dark',
+      {
+        finishedFloorY: floorY,
+        effectiveProtectedHeight: summary.effectiveProtectedHeight,
+      }
     );
     this.roomAnnotations.group.visible = this.annotationsVisible;
     this.scene.add(this.roomAnnotations.group);
+  }
+
+  /**
+   * Construye o reconstruye los elementos estructurales del recinto:
+   * piso falso (raised floor) y cielo falso (false ceiling).
+   */
+  private rebuildRoomStructure(features: RoomFeaturesConfig): void {
+    // Limpiar estructura anterior (el grupo raíz contiene todos los subgrupos)
+    if (this.roomStructure) {
+      this.scene.remove(this.roomStructure.group);
+      this.roomStructure.dispose();
+      this.roomStructure = null;
+    }
+
+    // Calcular resumen geométrico
+    const summary =
+      this.structureSummary ?? computeRoomFeatureSummary(this.room, features);
+
+    // Construir nueva estructura
+    this.roomStructure = buildRoomStructure(this.room, features, summary, {
+      theme: this.theme,
+    });
+    updateRoomStructureVisibility(this.roomStructure, {
+      showRaisedFloor: this.showRaisedFloor,
+      showFalseCeiling: this.showFalseCeiling,
+    });
+    this.scene.add(this.roomStructure.group);
   }
 
   private syncRacks(): void {
@@ -944,10 +1044,17 @@ export class RackVolScene {
       }
     }
 
+    const baseY = this.structureSummary?.finishedFloorY ?? 0;
+    const effectiveHp =
+      this.structureSummary?.effectiveProtectedHeight ??
+      Math.min(this.room.protectedHeight, this.room.height);
+    const usableH = this.structureSummary?.usableHeight ?? this.room.height;
+
     // Crear o actualizar racks
     for (const rack of this.racks) {
       const isTallest = rack.id === this.tallestRackId;
-      const isWarning = rack.height > this.room.protectedHeight + 1e-4 || rack.height > this.room.height + 1e-4;
+      const isWarning =
+        rack.height > effectiveHp + 1e-4 || rack.height > usableH + 1e-4;
       const sig = getRackSignature(rack, isTallest, isWarning);
       let vis = this.rackVisuals.get(rack.id);
 
@@ -963,7 +1070,7 @@ export class RackVolScene {
 
       const isDraggingThis = this.dragState?.dragging && this.dragState.rackId === rack.id;
       if (!isDraggingThis) {
-        vis.group.position.set(rack.x, 0, rack.z);
+        vis.group.position.set(rack.x, baseY, rack.z);
         vis.group.rotation.y = THREE.MathUtils.degToRad(rack.rotation);
       }
 
@@ -978,8 +1085,12 @@ export class RackVolScene {
   }
 
   private syncTallestAnnotation(tallest: RackItem | null, tiedCount: number): void {
+    const baseY = this.structureSummary?.finishedFloorY ?? 0;
+    const effectiveHp =
+      this.structureSummary?.effectiveProtectedHeight ??
+      Math.min(this.room.protectedHeight, this.room.height);
     const sig = tallest
-      ? `${tallest.id}|${tallest.label}|${tallest.x.toFixed(2)}|${tallest.z.toFixed(2)}|${tallest.width.toFixed(2)}|${tallest.depth.toFixed(2)}|${tallest.height.toFixed(2)}|${tallest.rotation.toFixed(1)}|${this.room.protectedHeight.toFixed(2)}|${tiedCount}`
+      ? `${tallest.id}|${tallest.label}|${tallest.x.toFixed(2)}|${tallest.z.toFixed(2)}|${tallest.width.toFixed(2)}|${tallest.depth.toFixed(2)}|${tallest.height.toFixed(2)}|${tallest.rotation.toFixed(1)}|${effectiveHp.toFixed(2)}|${baseY.toFixed(2)}|${tiedCount}`
       : 'none';
     if (sig === this.tallestSig) return;
     this.tallestSig = sig;
@@ -993,8 +1104,9 @@ export class RackVolScene {
     if (tallest) {
       this.tallestAnnotation = buildTallestRackAnnotation(
         tallest,
-        this.room.protectedHeight,
-        tiedCount
+        effectiveHp,
+        tiedCount,
+        baseY
       );
       this.tallestAnnotation.group.visible = this.annotationsVisible;
       this.scene.add(this.tallestAnnotation.group);
@@ -1110,9 +1222,13 @@ export class RackVolScene {
 
           const vis = this.rackVisuals.get(rack.id);
           if (vis) {
-            vis.group.position.set(res.pos.x, 0, res.pos.z);
+            const baseY = this.structureSummary?.finishedFloorY ?? 0;
+            const effectiveHp =
+              this.structureSummary?.effectiveProtectedHeight ??
+              Math.min(this.room.protectedHeight, this.room.height);
+            vis.group.position.set(res.pos.x, baseY, res.pos.z);
             const isTallest = rack.id === this.tallestRackId;
-            const isWarning = rack.height > this.room.protectedHeight + 1e-4;
+            const isWarning = rack.height > effectiveHp + 1e-4;
             vis.setHighlight({
               selected: true,
               hovered: false,
@@ -1273,6 +1389,7 @@ export class RackVolScene {
     this.doorRig?.dispose();
     this.roomAnnotations?.dispose();
     this.tallestAnnotation?.dispose();
+    this.roomStructure?.dispose();
     for (const d of this.roomDisposables) d.dispose();
 
     Object.values(this.wallGlassMats).forEach((m) => m.dispose());

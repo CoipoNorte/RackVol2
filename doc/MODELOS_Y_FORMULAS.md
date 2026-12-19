@@ -133,3 +133,12 @@ Fórmula NFPA 2001 / ISO 14520: $S(T) = k_1 + k_2 \cdot t_C$ (`m³/kg`), $W = \f
 | `HCFC-Blend-A` | NAF S-III (legado) | 92.90 | 8.6% (8.6 / 10.2 / 8.6) | 10.0 / >10.0% | `0.2413` / `0.00088` | 1200 | 3.21× | 1546 / 0.048 |
 
 > Referencia de verificación incluida en pruebas anteriores: a nivel del mar y `20 °C`, `HFC-227ea` al `7.0%` arroja `W/V = 0.5488 kg/m³` y `FK-5-1-12` al `4.5%` arroja `0.6555 kg/m³`.
+
+---
+
+## 7. Traspaso a FanTestic Integrity (`src/utils/fantestic.ts`)
+
+- FanTestic Integrity (Retrotec) guarda sus ensayos en `.fxml` (XML abierto propio), pero RackVol **no** fabrica ni importa `.fxml` porque no puede validar el esquema contra el software licenciado; la ficha (`SummaryModal`) ofrece una guía de traspaso y lecturas para transcripción manual.
+- La guía mapea las etiquetas de la interfaz de FanTestic: `Building description`, `Enclosure Description`, `Building Address`, `Customer details`, `Elevation above sea level`, `Maximum flooded volume` (= volumen neto protegido de RackVol), `Maximum flooded height` (= altura útil), `Required protected height` (= altura protegida efectiva, con aviso de override del 90 %), `Design temperature`, `Bias pressure during hold time`, agente equivalente de `AgentData.xml`, concentraciones, `Specified hold time`, método de hold (`Continuous Mixing` / `Descending Interface`), `Bias pressure during fan test`, temperaturas iniciales interior/exterior y presión atmosférica ISA (`computeAirProperties`).
+- Las lecturas Q-P exportadas a FanTestic usan **solo** `source: 'manual'`, con signo negativo en despresurización (`inducedPressurePaSigned`); las lecturas DEMO se excluyen y se contabilizan en la guía. Se advierte no aplicar doble corrección de baseline si el manómetro ya restó `[Baseline]`.
+- `F` y `BCLA` se incluyen como referencias de RackVol (`lowerLeaksReference`), no sustituyen la pestaña `Add Lower leaks Test` de FanTestic.

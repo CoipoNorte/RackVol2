@@ -1,5 +1,5 @@
 import React from 'react';
-import { ClipboardList, Copy, FileJson, Table } from 'lucide-react';
+import { AlertTriangle, ClipboardList, Copy, Download, FileJson, Table } from 'lucide-react';
 import {
   AGENT_CATEGORY_META,
   getGasAgentSpec,
@@ -10,6 +10,13 @@ import {
 } from '../../types/rackvol';
 import { buildTextReport, buildTsvReport, fmtNum } from '../../utils/calculations';
 import { copyToClipboard } from '../../utils/clipboard';
+import {
+  buildFanTesticFieldGuide,
+  buildFanTesticFieldRows,
+  buildFanTesticHandoff,
+  buildFanTesticReadingsCsv,
+  downloadTextFile,
+} from '../../utils/fantestic';
 import { computeFanTestResults } from '../../utils/physics';
 import { computeVentingEstimate, solveMaxAllowableEla10 } from '../../utils/ventingModel';
 import { CopyButton } from '../CopyButton';
@@ -50,6 +57,12 @@ export const SummaryModal: React.FC<SummaryModalProps> = ({
     ftRes.flowCoefficientM3hPerPaN,
     ftRes.leakExponent
   );
+  const fantesticHandoff = buildFanTesticHandoff(state, metrics, ftRes);
+  const fantesticFieldRows = buildFanTesticFieldRows(fantesticHandoff);
+  const fantesticReadings = buildFanTesticReadingsCsv(state);
+  const fileBase = `rackvol-fantestic-${room.name.replace(/[^a-z0-9-_]+/gi, '_').slice(0, 32) || 'recinto'}-${new Date()
+    .toISOString()
+    .slice(0, 10)}`;
 
   const rows: Array<{ label: string; display: string; copy: string; highlight?: boolean }> = [
     {
@@ -67,7 +80,15 @@ export const SummaryModal: React.FC<SummaryModalProps> = ({
     { label: 'Ancho (X)', display: `${fmtNum(room.width)} m`, copy: fmtNum(room.width) },
     { label: 'Largo (Z)', display: `${fmtNum(room.length)} m`, copy: fmtNum(room.length) },
     { label: 'Alto (Y)', display: `${fmtNum(room.height)} m`, copy: fmtNum(room.height) },
-    { label: 'Altura protegida', display: `${fmtNum(room.protectedHeight)} m`, copy: fmtNum(room.protectedHeight), highlight: true },
+    { label: 'Altura protegida configurada', display: `${fmtNum(room.protectedHeight)} m`, copy: fmtNum(room.protectedHeight) },
+    { label: 'Altura protegida efectiva', display: `${fmtNum(metrics.effectiveProtectedHeight)} m`, copy: fmtNum(metrics.effectiveProtectedHeight), highlight: true },
+    { label: 'Piso terminado (Y)', display: `${fmtNum(metrics.finishedFloorY)} m`, copy: fmtNum(metrics.finishedFloorY) },
+    { label: 'Cara inferior cielo falso (Y)', display: `${fmtNum(metrics.ceilingBottomY)} m`, copy: fmtNum(metrics.ceilingBottomY) },
+    { label: 'Altura útil (piso terminado → cielo falso)', display: `${fmtNum(metrics.usableHeight)} m`, copy: fmtNum(metrics.usableHeight) },
+    { label: 'Volumen útil de la sala', display: `${fmtNum(metrics.usableVolume)} m³`, copy: fmtNum(metrics.usableVolume) },
+    { label: 'Plenum piso falso', display: `${fmtNum(metrics.raisedFloorPlenumVolume)} m³`, copy: fmtNum(metrics.raisedFloorPlenumVolume) },
+    { label: 'Plenum cielo falso', display: `${fmtNum(metrics.ceilingPlenumVolume)} m³`, copy: fmtNum(metrics.ceilingPlenumVolume) },
+    { label: 'Plenums incluidos en volumen', display: `${fmtNum(metrics.includedPlenumVolume)} m³`, copy: fmtNum(metrics.includedPlenumVolume) },
     { label: 'Volumen neto protegido', display: `${fmtNum(metrics.protectedNetVolume)} m³`, copy: fmtNum(metrics.protectedNetVolume) },
     {
       label: 'Rack más alto',
@@ -190,6 +211,138 @@ export const SummaryModal: React.FC<SummaryModalProps> = ({
         </>
       }
     >
+      {metrics.featureWarnings.length > 0 && (
+        <div className="mb-2.5 p-2.5 rounded-xl bg-amber-50/80 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800 text-[11px] text-amber-900 dark:text-amber-200 space-y-1">
+          <div className="flex items-center gap-1.5 font-bold">
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+            Advertencias de estructura del recinto
+          </div>
+          {metrics.featureWarnings.map((warning) => (
+            <p key={warning}>• {warning}</p>
+          ))}
+        </div>
+      )}
+
+      {/* Traspaso a FanTestic Integrity: campos y lecturas manuales */}
+      <div className="mb-2.5 p-3 rounded-xl bg-emerald-50/65 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 space-y-2">
+        <div>
+          <div className="text-xs font-bold text-emerald-900 dark:text-emerald-200">
+            Traspaso a FanTestic Integrity
+          </div>
+          <p className="mt-0.5 text-[10.5px] text-emerald-900/80 dark:text-emerald-200/80 leading-snug">
+            RackVol no genera archivos <span className="font-mono">.fxml</span> (su esquema lo valida
+            solo FanTestic Integrity). Copia o descarga la guía de campos y las lecturas manuales
+            para transcribirlas en FanTestic; las lecturas DEMO se excluyen.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          <button
+            type="button"
+            onClick={async () => {
+              const ok = await copyToClipboard(buildFanTesticFieldGuide(fantesticHandoff));
+              if (ok) onCopied('Guía de traspaso FanTestic', 'portapapeles');
+            }}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-emerald-600 hover:bg-emerald-700 text-white"
+          >
+            <Copy className="w-3.5 h-3.5" />
+            Copiar guía FanTestic
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              downloadTextFile(
+                `${fileBase}-guia.txt`,
+                buildFanTesticFieldGuide(fantesticHandoff),
+                'text/plain;charset=utf-8'
+              )
+            }
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 text-emerald-900 dark:text-emerald-200 hover:bg-emerald-50 dark:hover:bg-emerald-950/50"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Guía .txt
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              downloadTextFile(
+                `${fileBase}-campos.json`,
+                JSON.stringify(fantesticHandoff, null, 2),
+                'application/json;charset=utf-8'
+              )
+            }
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 text-emerald-900 dark:text-emerald-200 hover:bg-emerald-50 dark:hover:bg-emerald-950/50"
+          >
+            <FileJson className="w-3.5 h-3.5" />
+            Campos .json
+          </button>
+          <button
+            type="button"
+            disabled={fantesticReadings.manualCount === 0}
+            title={
+              fantesticReadings.manualCount === 0
+                ? 'Agrega lecturas manuales en el Ensayo Q-P para exportarlas a FanTestic'
+                : `Exportar ${fantesticReadings.manualCount} lectura(s) manual(es) con signo FanTestic`
+            }
+            onClick={() =>
+              downloadTextFile(
+                `${fileBase}-lecturas.csv`,
+                fantesticReadings.csv,
+                'text/csv;charset=utf-8'
+              )
+            }
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-sky-600 text-white hover:bg-sky-700 disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            <Table className="w-3.5 h-3.5" />
+            Lecturas CSV ({fantesticReadings.manualCount} manuales)
+          </button>
+        </div>
+        {fantesticReadings.excludedDemoCount > 0 && (
+          <p className="text-[10px] text-amber-800 dark:text-amber-300">
+            {fantesticReadings.excludedDemoCount} lectura(s) DEMO excluidas del traspaso; no son
+            mediciones de campo.
+          </p>
+        )}
+        <details className="text-[10.5px] text-emerald-900/85 dark:text-emerald-200/85">
+          <summary className="cursor-pointer font-semibold select-none">
+            Ver mapeo de campos ({fantesticFieldRows.length}) y protocolo sugerido
+          </summary>
+          <div className="mt-1.5 max-h-52 overflow-y-auto rv-scroll rounded-lg border border-emerald-200 dark:border-emerald-800 bg-white/80 dark:bg-slate-900/70">
+            <table className="w-full text-[10px]">
+              <thead className="sticky top-0 bg-emerald-50 dark:bg-slate-800 text-left">
+                <tr>
+                  <th className="px-2 py-1 font-semibold">Sección</th>
+                  <th className="px-2 py-1 font-semibold">Campo FanTestic</th>
+                  <th className="px-2 py-1 font-semibold">Valor</th>
+                </tr>
+              </thead>
+              <tbody>
+                {fantesticFieldRows.map((row) => (
+                  <tr
+                    key={`${row.section}-${row.field}`}
+                    className="border-t border-emerald-100 dark:border-slate-800"
+                  >
+                    <td className="px-2 py-1 align-top text-slate-500 dark:text-slate-400">
+                      {row.section}
+                    </td>
+                    <td className="px-2 py-1 align-top text-slate-700 dark:text-slate-200">
+                      {row.field}
+                    </td>
+                    <td className="px-2 py-1 align-top font-mono text-slate-900 dark:text-white">
+                      {row.value}
+                      {row.unit ? ` ${row.unit}` : ''}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="mt-1.5 text-[10px] leading-snug">
+            Protocolo sugerido: <strong>{fantesticHandoff.protocol.fanTesticProtocol}</strong> ·{' '}
+            {fantesticHandoff.protocol.note}
+          </p>
+        </details>
+      </div>
+
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
         {rows.map((r) => (
           <div

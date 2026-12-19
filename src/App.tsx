@@ -34,6 +34,7 @@ import {
   RackDimensions,
   RackItem,
   RoomConfig,
+  RoomFeaturesConfig,
   WorkspaceState,
 } from './types/rackvol';
 import { TrainingScenario } from './data/trainingData';
@@ -153,8 +154,8 @@ export function App() {
   }, [hydrated]);
 
   const metrics = useMemo(
-    () => computeRoomMetrics(workspace.room, workspace.racks),
-    [workspace.room, workspace.racks]
+    () => computeRoomMetrics(workspace.room, workspace.racks, workspace.features),
+    [workspace.room, workspace.racks, workspace.features]
   );
 
   const fanTestResults = useMemo(
@@ -196,7 +197,7 @@ export function App() {
   );
 
   const handleSaveRoom = useCallback(
-    (nextRoom: RoomConfig, nextEnv: EnvironmentConfig, nextAgent: GasAgent) => {
+    (nextRoom: RoomConfig, nextEnv: EnvironmentConfig, nextAgent: GasAgent, nextFeatures: RoomFeaturesConfig) => {
       setWorkspace((prev) => {
         const nextDoor = clampDoorToRoom(prev.door, nextRoom);
         const fitted = fitRacksToRoom(prev.racks, nextRoom, nextDoor);
@@ -221,6 +222,7 @@ export function App() {
           environment: nextEnv,
           door: nextDoor,
           racks: fitted.racks,
+          features: nextFeatures,
           gasAgent: nextAgent,
           fanTest: spec
             ? {
@@ -630,6 +632,7 @@ export function App() {
         gasMinimumConcPct={workspace.fanTest.minimumHoldConcPct}
         lowerLeakageFraction={workspace.fanTest.lowerLeakageFraction}
         preferences={workspace.preferences}
+        features={workspace.features}
         onToggleAnnotations={() =>
           handleChangePreferences({
             ...workspace.preferences,
@@ -684,6 +687,7 @@ export function App() {
         initialTab={activeModal?.type === 'room' ? activeModal.tab : 'room'}
         room={workspace.room}
         environment={workspace.environment}
+        features={workspace.features}
         gasAgent={workspace.gasAgent}
         racksVolume={metrics.racksVolume}
         tallestHeight={metrics.tallestRack?.height ?? 0}
