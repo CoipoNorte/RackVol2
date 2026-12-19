@@ -13,6 +13,8 @@ export interface GlobalShortcutHandlers {
   onSelectRack: (rackId: string | null) => void;
   onEditSelected: () => void;
   onDuplicateSelected: () => void;
+  onNudge: (dx: number, dz: number, large: boolean) => void;
+  onCenterView: () => void;
   onView: (preset: 'iso' | 'top') => void;
   onToggleAnnotations: () => void;
   onZoom: (distanceFactor: number) => void;
@@ -109,6 +111,29 @@ export function useGlobalShortcuts(handlers: GlobalShortcutHandlers): void {
         if (!h.selectedRackId || e.repeat) return;
         e.preventDefault();
         h.onDuplicateSelected();
+        return;
+      }
+
+      if (
+        key === 'ArrowUp' ||
+        key === 'ArrowDown' ||
+        key === 'ArrowLeft' ||
+        key === 'ArrowRight'
+      ) {
+        if (!h.selectedRackId) return;
+        e.preventDefault();
+        const large = e.shiftKey;
+        if (key === 'ArrowUp') h.onNudge(0, -1, large);
+        else if (key === 'ArrowDown') h.onNudge(0, 1, large);
+        else if (key === 'ArrowLeft') h.onNudge(-1, 0, large);
+        else h.onNudge(1, 0, large);
+        return;
+      }
+
+      if (lower === 'c') {
+        if (e.repeat) return;
+        e.preventDefault();
+        h.onCenterView();
         return;
       }
 

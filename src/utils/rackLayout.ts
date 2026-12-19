@@ -196,6 +196,119 @@ export function hasAnyCollision(
   return false;
 }
 
+export interface PlacementGuide {
+  /** `x`: línea vertical en el plano XZ (x constante, recorre Z). `z`: línea horizontal (z constante, recorre X). */
+  axis: 'x' | 'z';
+  value: number;
+}
+
+export interface PlacementGuideResult {
+  x: number;
+  z: number;
+  guides: PlacementGuide[];
+}
+
+interface AxisAlignment {
+  shift: number;
+  diff: number;
+  guideValue: number;
+}
+
+function findBestAxisAlignment(
+  anchors: number[],
+  targets: Array<{ anchor: number; guideValue: number }>,
+  tolerance: number
+): AxisAlignment | null {
+  let best: AxisAlignment | null = null;
+  for (const candidateAnchor of anchors) {
+    for (const target of targets) {
+      const diff = Math.abs(candidateAnchor - target.anchor);
+      if (diff > tolerance + 1e-6) continue;
+      if (!best || diff < best.diff) {
+        best = {
+          shift: target.anchor - candidateAnchor,
+          diff,
+          guideValue: target.guideValue,
+        };
+      }
+    }
+  }
+  return best;
+}
+
+/**
+ * Calcula guías de alineación (centro de sala, paredes y otros racks) y aplica
+ * un imán suave si el ajuste no produce colisiones ni sale del recinto.
+ */
+export function computePlacementGuides(
+  candidate: RackItem,
+  allRacks: RackItem[],
+  room: RoomConfig,
+  tolerance = 0.1,
+  magnet = true
+): PlacementGuideResult {
+  const half = getRectAABBHalfExtents(candidate);
+  const others = allRacks.filter((r) => r.id !== candidate.id);
+  const otherRects = others.map((r) => {
+    const h = getRectAABBHalfExtents(r);
+    return { x: r.x, z: r.z, hx: h.x, hz: h.z };
+  });
+
+  const xAnchors = [candidate.x - half.x, candidate.x, candidate.x + half.x];
+  const zAnchors = [candidate.z - half.z, candidate.z, candidate.z + half.z];
+
+  // Objetivo: ancla del rack candidato -> coordenada real de la línea guía.
+  const xTargets: Array<{ anchor: number; guideValue: number }> = [
+    { anchor: room.width / 2, guideValue: room.width / 2 },
+    { anchor: WALL_MARGIN, guideValue: 0 },
+    { anchor: room.width - WALL_MARGIN, guideValue: room.width },
+  ];
+  const zTargets: Array<{ anchor: number; guideValue: number }> = [
+    { anchor: room.length / 2, guideValue: room.length / 2 },
+    { anchor: WALL_MARGIN, guideValue: 0 },
+    { anchor: room.length - WALL_MARGIN, guideValue: room.length },
+  ];
+
+  for (const o of otherRects) {
+    const oxEdges = [o.x - o.hx, o.x, o.x + o.hx];
+    const ozEdges = [o.z - o.hz, o.z, o.z + o.hz];
+    for (const edge of oxEdges) {
+      xTargets.push({ anchor: edge, guideValue: edge });
+    }
+    for (const edge of ozEdges) {
+      zTargets.push({ anchor: edge, guideValue: edge });
+    }
+  }
+
+  const bestX = findBestAxisAlignment(xAnchors, xTargets, tolerance);
+  const bestZ = findBestAxisAlignment(zAnchors, zTargets, tolerance);
+
+  let nextX = candidate.x;
+  let nextZ = candidate.z;
+  if (magnet) {
+    if (bestX) nextX = roundTo(candidate.x + bestX.shift, 4);
+    if (bestZ) nextZ = roundTo(candidate.z + bestZ.shift, 4);
+    const adjusted: RackItem = { ...candidate, x: nextX, z: nextZ };
+    const valid =
+      isRectInsideRoom(adjusted, room, WALL_MARGIN) &&
+      !hasAnyCollision(adjusted, others, MIN_RACK_GAP);
+    if (!valid) {
+      if (bestX) nextX = candidate.x;
+      if (bestZ) nextZ = candidate.z;
+    }
+  }
+
+  const guides: PlacementGuide[] = [];
+  if (bestX && (!magnet || Math.abs(candidate.x + bestX.shift - nextX) < 1e-6)) {
+    guides.push({ axis: 'x', value: roundTo(bestX.guideValue, 4) });
+  }
+  if (bestZ && (!magnet || Math.abs(candidate.z + bestZ.shift - nextZ) < 1e-6)) {
+    guides.push({ axis: 'z', value: roundTo(bestZ.guideValue, 4) });
+  }
+
+  return { x: nextX, z: nextZ, guides };
+}
+
 /**
  * Resuelve el arrastre interactivo de un rack manteniendo siempre posición válida sin colisiones,
  * deslizando suavemente por el eje libre cuando toca otro rack.

@@ -15,7 +15,7 @@ import {
   Wind,
   X,
 } from 'lucide-react';
-import { CameraPreset, RackVolScene } from '../scene/RackVolScene';
+import { CameraPreset, RackVolScene, RackDragInfo } from '../scene/RackVolScene';
 import {
   AirflowMode,
   AppPreferences,
@@ -36,6 +36,7 @@ export interface Viewport3DHandle {
   startGas: () => GasSimStatus | null;
   stopGas: () => GasSimStatus | null;
   setCamera: (preset: CameraPreset) => void;
+  centerView: () => void;
   zoom: (distanceFactor: number) => void;
 }
 
@@ -111,6 +112,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
     const mountRef = useRef<HTMLDivElement | null>(null);
     const sceneRef = useRef<RackVolScene | null>(null);
     const [activeView, setActiveView] = useState<CameraPreset>('iso');
+    const [dragInfo, setDragInfo] = useState<RackDragInfo | null>(null);
 
     const cbRef = useRef({
       onRackClick,
@@ -134,6 +136,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
         onRackClick: (id) => cbRef.current.onRackClick(id),
         onRackSelect: (id) => cbRef.current.onRackSelect(id),
         onRackMoveEnd: (id, x, z) => cbRef.current.onRackMoveEnd(id, x, z),
+        onRackDrag: (info) => setDragInfo(info),
         onDoorClick: () => cbRef.current.onDoorClick(),
         onGasStatus: (s) => cbRef.current.onGasStatus(s),
       });
@@ -160,6 +163,18 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
     useEffect(() => {
       sceneRef.current?.setAnnotationsVisible(preferences.showAnnotations);
     }, [preferences.showAnnotations]);
+
+    useEffect(() => {
+      sceneRef.current?.setPlacementPreferences({
+        snapEnabled: preferences.placement.snapEnabled,
+        snapStepM: preferences.placement.snapStepM,
+        showGuides: preferences.placement.showGuides,
+      });
+    }, [
+      preferences.placement.snapEnabled,
+      preferences.placement.snapStepM,
+      preferences.placement.showGuides,
+    ]);
 
     useEffect(() => {
       sceneRef.current?.setAppearance({
@@ -213,6 +228,9 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
       setCamera: (preset: CameraPreset) => {
         setActiveView(preset);
         sceneRef.current?.setCameraPreset(preset, true);
+      },
+      centerView: () => {
+        sceneRef.current?.setCameraPreset(activeView, true);
       },
       zoom: (distanceFactor: number) => {
         sceneRef.current?.zoomBy(distanceFactor);
@@ -466,6 +484,45 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
             </div>
           </div>
         )}
+
+        {/* HUD de coordenadas del rack seleccionado / durante arrastre */}
+        {preferences.placement.showCoordsHud &&
+          selectedRack &&
+          (() => {
+            const isDragged = dragInfo && dragInfo.rackId === selectedRack.id;
+            const hudX = isDragged ? dragInfo.x : selectedRack.x;
+            const hudZ = isDragged ? dragInfo.z : selectedRack.z;
+            const hudRot = isDragged ? dragInfo.rotation : selectedRack.rotation;
+            return (
+              <div className="pointer-events-none absolute bottom-[calc(var(--rv-dock-h,3rem)+4rem)] left-2.5 z-10">
+                <div
+                  className={cn(
+                    'px-2.5 py-1.5 rounded-xl backdrop-blur-md border shadow-md text-[10px] font-mono tabular-nums',
+                    isDragged && dragInfo.blocked
+                      ? 'bg-amber-950/92 border-amber-400/70 text-amber-100'
+                      : 'bg-slate-900/88 border-white/15 text-slate-100'
+                  )}
+                >
+                  <div className="flex items-center gap-2 whitespace-nowrap">
+                    <span className="font-bold text-sky-300">{selectedRack.label}</span>
+                    <span>X {fmtNum(hudX)} m</span>
+                    <span>Z {fmtNum(hudZ)} m</span>
+                    <span>θ {Math.round(hudRot)}°</span>
+                  </div>
+                  {isDragged && dragInfo.blocked && (
+                    <div className="mt-0.5 text-[9.5px] font-sans font-semibold text-amber-300">
+                      Bloqueado por colisión o límite del recinto
+                    </div>
+                  )}
+                  {isDragged && !dragInfo.snapping && (
+                    <div className="mt-0.5 text-[9px] font-sans text-slate-300">
+                      Snap desactivado (Alt)
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
 
         {/* Barra flotante rápida para el rack seleccionado */}
         {selectedRack && (

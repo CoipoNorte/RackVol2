@@ -51,6 +51,7 @@ import {
   findNearestValidPlacement,
   fitRacksToRoom,
   normalizeAngle,
+  resolveRackDragPosition,
 } from './utils/rackLayout';
 
 type ActiveModal =
@@ -547,6 +548,43 @@ export function App() {
     });
   }, []);
 
+  const handleNudgeRack = useCallback(
+    (rackId: string, dirX: number, dirZ: number, large: boolean) => {
+      const prev = latestWorkspaceRef.current;
+      const rack = prev.racks.find((r) => r.id === rackId);
+      if (!rack) return;
+      const placement = prev.preferences.placement;
+      const step = large ? 0.25 : placement.snapStepM;
+      const desiredX = rack.x + dirX * step;
+      const desiredZ = rack.z + dirZ * step;
+      const res = resolveRackDragPosition(
+        rack,
+        desiredX,
+        desiredZ,
+        { x: rack.x, z: rack.z },
+        prev.racks,
+        prev.room,
+        0
+      );
+      const moved =
+        Math.abs(res.pos.x - rack.x) > 1e-4 || Math.abs(res.pos.z - rack.z) > 1e-4;
+      if (!moved || res.blocked) {
+        showToast(
+          `${rack.label}: movimiento bloqueado por colisión o límite del recinto.`,
+          'warning'
+        );
+        return;
+      }
+      setWorkspace({
+        ...prev,
+        racks: prev.racks.map((r) =>
+          r.id === rackId ? { ...r, x: res.pos.x, z: res.pos.z } : r
+        ),
+      });
+    },
+    [showToast]
+  );
+
   const handleToggleAnnotationsShortcut = useCallback(() => {
     const cur = latestWorkspaceRef.current;
     handleChangePreferences({
@@ -571,6 +609,10 @@ export function App() {
     onDuplicateSelected: () => {
       if (selectedRackId) handleDuplicateRack(selectedRackId);
     },
+    onNudge: (dx, dz, large) => {
+      if (selectedRackId) handleNudgeRack(selectedRackId, dx, dz, large);
+    },
+    onCenterView: () => viewportRef.current?.centerView(),
     onView: (preset) => viewportRef.current?.setCamera(preset),
     onToggleAnnotations: handleToggleAnnotationsShortcut,
     onZoom: (distanceFactor) => viewportRef.current?.zoom(distanceFactor),

@@ -20,7 +20,12 @@ import {
 } from '../src/utils/fantestic';
 import { computeFanTestResults } from '../src/utils/physics';
 import { computeRoomFeatureSummary } from '../src/utils/roomFeatures';
-import { arrangeRacks, verifyNoCollisions } from '../src/utils/rackLayout';
+import {
+  arrangeRacks,
+  computePlacementGuides,
+  resolveRackDragPosition,
+  verifyNoCollisions,
+} from '../src/utils/rackLayout';
 
 function near(actual: number, expected: number, tolerance = 1e-6): void {
   assert.ok(
@@ -225,6 +230,54 @@ test('traspaso FanTestic usa metadatos, base de volumen, método explícito y so
   assert.equal(csv.excludedDemoCount, 2);
   assert.doesNotMatch(csv.csv, /simulated/);
   assert.match(csv.csv, /-50\.00/);
+});
+
+test('guías de alineación aplican imán suave y respetan colisiones', () => {
+  const room = { name: 'Sala', width: 4, length: 5, height: 3, protectedHeight: 2.5 };
+  const rack = {
+    id: 'r1',
+    label: 'R1',
+    width: 0.6,
+    depth: 1,
+    height: 2,
+    x: 2.06,
+    z: 2.5,
+    rotation: 0,
+  };
+  const centered = computePlacementGuides(rack, [rack], room, 0.1, true);
+  near(centered.x, 2);
+  near(centered.z, 2.5);
+  assert.ok(centered.guides.some((g) => g.axis === 'x' && g.value === 2));
+  assert.ok(centered.guides.some((g) => g.axis === 'z' && g.value === 2.5));
+
+  const noMagnet = computePlacementGuides(rack, [rack], room, 0.1, false);
+  near(noMagnet.x, rack.x);
+  near(noMagnet.z, rack.z);
+
+  // Nudge usa el paso exacto y no atraviesa colisiones
+  const baseRack = { ...rack, x: 2 };
+  const blocker = { ...rack, id: 'r2', x: 2.7, z: 2.5 };
+  const freeMove = resolveRackDragPosition(
+    baseRack,
+    baseRack.x + 0.05,
+    baseRack.z,
+    { x: baseRack.x, z: baseRack.z },
+    [baseRack, blocker],
+    room,
+    0
+  );
+  assert.equal(freeMove.blocked, false);
+  const colliding = resolveRackDragPosition(
+    blocker,
+    blocker.x - 0.1,
+    blocker.z,
+    { x: blocker.x, z: blocker.z },
+    [baseRack, blocker],
+    room,
+    0
+  );
+  assert.equal(colliding.blocked, true);
+  near(colliding.pos.x, blocker.x);
 });
 
 test('ordenamiento en filas no produce colisiones dentro del recinto', () => {

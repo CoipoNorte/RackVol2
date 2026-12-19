@@ -69,13 +69,13 @@ Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` completado y desplegado.
 
 ## Segmento 3 — Ayudas de posicionamiento
 
-- [ ] Nudge por teclado con `←` `→` `↑` `↓` para el rack seleccionado usando paso configurable (`0.05 m` por defecto; `Shift` = paso grande `0.25 m`), respetando colisiones y límites del recinto.
-- [ ] Paso de snap configurable en Configuración: `0.05 / 0.10 / 0.25 m`; aplicarlo al arrastre (`resolveRackDragPosition`) y al nudge.
-- [ ] Guías visuales durante arrastre/nudge: líneas de centro de sala, bordes de paredes y alineación con otros racks (centro/borde), con imán suave.
-- [ ] HUD flotante de posición durante arrastre/edición: `X`, `Z`, rotación y aviso de bloqueo por colisión.
-- [ ] Atajos adicionales: `C` centrar/encajar vista, `Alt` (o botón en HUD) desactivar snap temporalmente.
-- [ ] Toggles en Configuración: mostrar guías, mostrar HUD de coordenadas, activar snap.
-- [ ] `./deploy.sh` del segmento. **Criterio:** colocar con flechas no cruza racks/paredes; guías y HUD aparecen solo al interactuar; los ajustes persisten.
+- [x] Nudge por teclado con `←` `→` `↑` `↓` para el rack seleccionado usando paso configurable (`0.05 m` por defecto; `Shift` = paso grande `0.25 m`), respetando colisiones y límites del recinto.
+- [x] Paso de snap configurable en Configuración: `0.05 / 0.10 / 0.25 m`; aplicarlo al arrastre (`resolveRackDragPosition`) y al nudge.
+- [x] Guías visuales durante arrastre/nudge: líneas de centro de sala, bordes de paredes y alineación con otros racks (centro/borde), con imán suave.
+- [x] HUD flotante de posición durante arrastre/edición: `X`, `Z`, rotación y aviso de bloqueo por colisión.
+- [x] Atajos adicionales: `C` centrar/encajar vista, `Alt` (o botón en HUD) desactivar snap temporalmente.
+- [x] Toggles en Configuración: mostrar guías, mostrar HUD de coordenadas, activar snap.
+- [x] `./deploy.sh` del segmento. **Criterio:** colocar con flechas no cruza racks/paredes; guías y HUD aparecen solo al interactuar; los ajustes persisten.
 
 ## Segmento 4 — Recinto: estructura (cielo falso y piso falso)
 

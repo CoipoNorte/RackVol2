@@ -9,6 +9,7 @@ import {
   Layers,
   LifeBuoy,
   Moon,
+  Move,
   PanelBottom,
   RotateCcw,
   SlidersHorizontal,
@@ -49,7 +50,13 @@ interface SettingsModalProps {
   onCopied: (label: string, value: string) => void;
 }
 
-type SettingsSection = 'appearance' | 'dock' | 'help' | 'keyboard' | 'data';
+type SettingsSection =
+  | 'appearance'
+  | 'dock'
+  | 'placement'
+  | 'help'
+  | 'keyboard'
+  | 'data';
 
 const SECTIONS: {
   id: SettingsSection;
@@ -58,6 +65,7 @@ const SECTIONS: {
 }[] = [
   { id: 'appearance', label: 'Apariencia', icon: Eye },
   { id: 'dock', label: 'Panel inferior', icon: PanelBottom },
+  { id: 'placement', label: 'Posicionamiento', icon: Move },
   { id: 'help', label: 'Ayuda', icon: LifeBuoy },
   { id: 'keyboard', label: 'Teclado', icon: Keyboard },
   { id: 'data', label: 'Datos', icon: Database },
@@ -432,6 +440,120 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
         )}
 
+        {/* POSICIONAMIENTO */}
+        {section === 'placement' && (
+          <div role="tabpanel" className="space-y-3">
+            <div>
+              <h3 className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                Ayudas de posicionamiento de racks
+              </h3>
+              <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+                Configura el imán a rejilla, las guías de alineación y el HUD de coordenadas. Mantén pulsada <kbd className="px-1 rounded bg-slate-200 dark:bg-slate-700 font-mono text-[9.5px]">Alt</kbd> mientras arrastras para desactivar el snap temporalmente.
+              </p>
+            </div>
+
+            <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2.5">
+              <label className="flex items-center justify-between gap-3 cursor-pointer">
+                <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                  Activar ajuste a rejilla (snap)
+                  <span className="block text-[10px] font-normal text-slate-500 dark:text-slate-400">
+                    Redondea la posición al arrastrar según el paso elegido.
+                  </span>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={preferences.placement.snapEnabled}
+                  onChange={(e) =>
+                    onChangePreferences({
+                      ...preferences,
+                      placement: { ...preferences.placement, snapEnabled: e.target.checked },
+                    })
+                  }
+                  className="w-4 h-4 accent-sky-600 rounded shrink-0"
+                  aria-label="Activar ajuste a rejilla"
+                />
+              </label>
+
+              <div>
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                  Paso de snap y nudge
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {[0.05, 0.1, 0.25].map((step) => {
+                    const active = Math.abs(preferences.placement.snapStepM - step) < 1e-6;
+                    return (
+                      <button
+                        key={step}
+                        type="button"
+                        onClick={() =>
+                          onChangePreferences({
+                            ...preferences,
+                            placement: { ...preferences.placement, snapStepM: step },
+                          })
+                        }
+                        className={cn(
+                          'h-8 rounded-lg text-[11px] font-mono font-semibold border transition-colors',
+                          active
+                            ? 'bg-sky-50 dark:bg-sky-950/60 border-sky-500 text-sky-900 dark:text-sky-200 ring-1 ring-sky-500/30'
+                            : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                        )}
+                      >
+                        {step.toFixed(2)} m
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400 leading-snug">
+                  Con un rack seleccionado, las flechas lo mueven un paso y <kbd className="px-1 rounded bg-slate-200 dark:bg-slate-700 font-mono text-[9.5px]">Shift</kbd> usa un paso grande de 0.25 m.
+                </p>
+              </div>
+            </div>
+
+            <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2.5">
+              <label className="flex items-center justify-between gap-3 cursor-pointer">
+                <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                  Mostrar guías de alineación
+                  <span className="block text-[10px] font-normal text-slate-500 dark:text-slate-400">
+                    Centro de sala, paredes y centros/bordes de otros racks con imán suave.
+                  </span>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={preferences.placement.showGuides}
+                  onChange={(e) =>
+                    onChangePreferences({
+                      ...preferences,
+                      placement: { ...preferences.placement, showGuides: e.target.checked },
+                    })
+                  }
+                  className="w-4 h-4 accent-sky-600 rounded shrink-0"
+                  aria-label="Mostrar guías de alineación"
+                />
+              </label>
+              <label className="flex items-center justify-between gap-3 cursor-pointer">
+                <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                  Mostrar HUD de coordenadas
+                  <span className="block text-[10px] font-normal text-slate-500 dark:text-slate-400">
+                    Muestra X, Z, rotación y aviso de bloqueo durante el arrastre o con un rack seleccionado.
+                  </span>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={preferences.placement.showCoordsHud}
+                  onChange={(e) =>
+                    onChangePreferences({
+                      ...preferences,
+                      placement: { ...preferences.placement, showCoordsHud: e.target.checked },
+                    })
+                  }
+                  className="w-4 h-4 accent-sky-600 rounded shrink-0"
+                  aria-label="Mostrar HUD de coordenadas"
+                />
+              </label>
+            </div>
+          </div>
+        )}
+
         {/* AYUDA */}
         {section === 'help' && (
           <div role="tabpanel" className="space-y-3">
@@ -472,7 +594,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 Atajos de teclado
               </h3>
               <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
-                Catálogo de teclas de RackVol. Los atajos marcados como <span className="font-semibold text-emerald-700 dark:text-emerald-400">Activos</span> ya funcionan; el resto se habilitará en el Segmento 3 (posicionamiento). R / Shift+R solo actúan sobre un rack seleccionado.
+                Catálogo de teclas de RackVol. Los atajos marcados como <span className="font-semibold text-emerald-700 dark:text-emerald-400">Activos</span> ya funcionan; los de posicionamiento actúan sobre el rack seleccionado. R / Shift+R y las flechas solo actúan con un rack seleccionado.
               </p>
             </div>
             <label className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 cursor-pointer">

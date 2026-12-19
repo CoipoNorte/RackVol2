@@ -14,7 +14,13 @@ import {
   ThemeMode,
   WallSide,
 } from '../types/rackvol';
-import { clampDoorToRoom, resolveRackDragPosition, Vec2 } from '../utils/rackLayout';
+import {
+  clampDoorToRoom,
+  computePlacementGuides,
+  PlacementGuide,
+  resolveRackDragPosition,
+  Vec2,
+} from '../utils/rackLayout';
 import { computeRoomFeatureSummary, RoomFeatureSummary } from '../utils/roomFeatures';
 import { AirflowSimulation } from './builders/airflowSim';
 import {
@@ -47,10 +53,20 @@ import {
   RaisedFloorTextures,
 } from './textures';
 
+export interface RackDragInfo {
+  rackId: string;
+  x: number;
+  z: number;
+  rotation: number;
+  blocked: boolean;
+  snapping: boolean;
+}
+
 export interface SceneCallbacks {
   onRackClick: (rackId: string) => void;
   onRackSelect: (rackId: string | null) => void;
   onRackMoveEnd: (rackId: string, x: number, z: number) => void;
+  onRackDrag?: (info: RackDragInfo | null) => void;
   onDoorClick: () => void;
   onGasStatus: (status: GasSimStatus) => void;
 }
@@ -137,6 +153,13 @@ export class RackVolScene {
 
   // Estructura del recinto (cielo falso, piso falso)
   private roomStructure: RoomStructureMeshes | null = null;
+
+  // Posicionamiento: snap y guías de alineación
+  private snapEnabled = true;
+  private snapStepM = 0.05;
+  private showGuides = true;
+  private guideLine: THREE.LineSegments | null = null;
+  private guidePositions = new Float32Array(16 * 2 * 3);
 
   // Interacción
   private raycaster = new THREE.Raycaster();
@@ -334,6 +357,23 @@ export class RackVolScene {
     this.scene.add(this.roomGroup);
     this.scene.add(this.racksGroup);
 
+    // Guías de alineación durante arrastre (líneas en el piso terminado)
+    const guideGeo = new THREE.BufferGeometry();
+    guideGeo.setAttribute('position', new THREE.BufferAttribute(this.guidePositions, 3));
+    guideGeo.setDrawRange(0, 0);
+    const guideMat = new THREE.LineBasicMaterial({
+      color: '#0ea5e9',
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+      depthTest: false,
+    });
+    this.guideLine = new THREE.LineSegments(guideGeo, guideMat);
+    this.guideLine.renderOrder = 40;
+    this.guideLine.frustumCulled = false;
+    this.guideLine.visible = false;
+    this.scene.add(this.guideLine);
+
     // Simulador de gas inerte
     this.gasSim = new InertGasSimulation(initialRoom, this.mistTex);
     this.scene.add(this.gasSim.group);
@@ -525,6 +565,48 @@ export class RackVolScene {
     if (themeChanged) {
       this.rebuildRoomStructure(this.features);
     }
+  }
+
+  public setPlacementPreferences(opts: {
+    snapEnabled: boolean;
+    snapStepM: number;
+    showGuides: boolean;
+  }): void {
+    this.snapEnabled = opts.snapEnabled;
+    this.snapStepM = opts.snapStepM;
+    this.showGuides = opts.showGuides;
+    if (!opts.showGuides) this.setGuides([]);
+  }
+
+  private setGuides(guides: PlacementGuide[]): void {
+    if (!this.guideLine) return;
+    const attr = this.guideLine.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const maxGuides = Math.floor(this.guidePositions.length / 6);
+    const baseY = (this.structureSummary?.finishedFloorY ?? 0) + 0.025;
+    let count = 0;
+    for (const guide of guides) {
+      if (count >= maxGuides) break;
+      const offset = count * 6;
+      if (guide.axis === 'x') {
+        this.guidePositions[offset] = guide.value;
+        this.guidePositions[offset + 1] = baseY;
+        this.guidePositions[offset + 2] = 0;
+        this.guidePositions[offset + 3] = guide.value;
+        this.guidePositions[offset + 4] = baseY;
+        this.guidePositions[offset + 5] = this.room.length;
+      } else {
+        this.guidePositions[offset] = 0;
+        this.guidePositions[offset + 1] = baseY;
+        this.guidePositions[offset + 2] = guide.value;
+        this.guidePositions[offset + 3] = this.room.width;
+        this.guidePositions[offset + 4] = baseY;
+        this.guidePositions[offset + 5] = guide.value;
+      }
+      count += 1;
+    }
+    attr.needsUpdate = true;
+    this.guideLine.geometry.setDrawRange(0, count * 2);
+    this.guideLine.visible = count > 0;
   }
 
   public setAirflowMode(mode: AirflowMode): void {
@@ -1158,6 +1240,8 @@ export class RackVolScene {
     if (this.dragState && e.pointerId !== this.dragState.pointerId) {
       this.dragState = null;
       this.controls.enabled = true;
+      this.setGuides([]);
+      this.callbacks.onRackDrag?.(null);
       this.syncRacks();
       return;
     }
@@ -1208,6 +1292,7 @@ export class RackVolScene {
         if (rack && hit) {
           const desiredX = hit.x + this.dragState.grabOffset.x;
           const desiredZ = hit.z + this.dragState.grabOffset.z;
+          const snapping = this.snapEnabled && !e.altKey;
           const res = resolveRackDragPosition(
             rack,
             desiredX,
@@ -1215,9 +1300,25 @@ export class RackVolScene {
             this.dragState.lastValid,
             this.racks,
             this.room,
-            0.05
+            snapping ? this.snapStepM : 0
           );
-          this.dragState.lastValid = res.pos;
+          let nextX = res.pos.x;
+          let nextZ = res.pos.z;
+          let guides: PlacementGuide[] = [];
+          if (this.showGuides) {
+            const aligned = computePlacementGuides(
+              { ...rack, x: nextX, z: nextZ },
+              this.racks,
+              this.room,
+              0.1,
+              true
+            );
+            nextX = aligned.x;
+            nextZ = aligned.z;
+            guides = aligned.guides;
+          }
+          this.setGuides(this.showGuides ? guides : []);
+          this.dragState.lastValid = { x: nextX, z: nextZ };
           this.dragState.blocked = res.blocked;
 
           const vis = this.rackVisuals.get(rack.id);
@@ -1226,7 +1327,7 @@ export class RackVolScene {
             const effectiveHp =
               this.structureSummary?.effectiveProtectedHeight ??
               Math.min(this.room.protectedHeight, this.room.height);
-            vis.group.position.set(res.pos.x, baseY, res.pos.z);
+            vis.group.position.set(nextX, baseY, nextZ);
             const isTallest = rack.id === this.tallestRackId;
             const isWarning = rack.height > effectiveHp + 1e-4;
             vis.setHighlight({
@@ -1239,8 +1340,17 @@ export class RackVolScene {
           }
 
           if (rack.id === this.tallestRackId) {
-            this.syncTallestAnnotation({ ...rack, x: res.pos.x, z: res.pos.z }, this.tallestTiedCount);
+            this.syncTallestAnnotation({ ...rack, x: nextX, z: nextZ }, this.tallestTiedCount);
           }
+
+          this.callbacks.onRackDrag?.({
+            rackId: rack.id,
+            x: nextX,
+            z: nextZ,
+            rotation: rack.rotation,
+            blocked: res.blocked,
+            snapping,
+          });
         }
       }
       return;
@@ -1268,6 +1378,8 @@ export class RackVolScene {
       const state = this.dragState;
       this.dragState = null;
       this.controls.enabled = true;
+      this.setGuides([]);
+      this.callbacks.onRackDrag?.(null);
       this.renderer.domElement.style.cursor = 'grab';
 
       if (state.dragging) {
@@ -1390,6 +1502,12 @@ export class RackVolScene {
     this.roomAnnotations?.dispose();
     this.tallestAnnotation?.dispose();
     this.roomStructure?.dispose();
+    if (this.guideLine) {
+      this.scene.remove(this.guideLine);
+      this.guideLine.geometry.dispose();
+      (this.guideLine.material as THREE.Material).dispose();
+      this.guideLine = null;
+    }
     for (const d of this.roomDisposables) d.dispose();
 
     Object.values(this.wallGlassMats).forEach((m) => m.dispose());

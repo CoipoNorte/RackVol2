@@ -34,7 +34,7 @@ export const KeyboardHelpModal: React.FC<KeyboardHelpModalProps> = ({ open, onCl
     footer={
       <div className="flex items-center justify-between gap-2 w-full">
         <span className="text-[10.5px] text-slate-500 dark:text-slate-400 leading-snug">
-          R / Shift+R solo actúan sobre un rack seleccionado. Los atajos se desactivan mientras escribes en un campo o hay una ventana abierta.
+          R / Shift+R y las flechas solo actúan sobre un rack seleccionado. Mantén Alt al arrastrar para desactivar el snap. Los atajos se desactivan mientras escribes en un campo o hay una ventana abierta.
         </span>
         <button
           type="button"
