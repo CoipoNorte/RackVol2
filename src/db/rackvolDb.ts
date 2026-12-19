@@ -202,7 +202,9 @@ function sanitizeRoomFeatures(
             ? (item.wall as WallSide)
             : 'north'
           : null;
-      const offMax = wall ? Math.max(0, wallHalf(wall) - 0.05) : 0;
+      const offMax = wall
+        ? Math.max(0, wallHalf(wall) - 0.05)
+        : Math.max(0, room.width / 2 - 0.05);
       const offset = clampNum(item.offset, -offMax, offMax, 0);
       const height = clampNum(item.height, 0, room.height, Math.min(0.3, room.height));
       const side: LeakSide = VALID_LEAK_SIDES.includes(item.side as LeakSide)
@@ -226,6 +228,8 @@ function sanitizeRoomFeatures(
           10
         ),
         side,
+        notes:
+          typeof item.notes === 'string' ? item.notes.trim().slice(0, 160) : '',
       };
     });
 

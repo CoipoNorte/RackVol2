@@ -150,6 +150,8 @@ export interface LeakSpec {
   height: number;
   areaCm2: number;
   side: LeakSide;
+  /** Comentario libre de inspección (máx. 160 caracteres). */
+  notes: string;
 }
 
 export interface HvacUnitSpec {

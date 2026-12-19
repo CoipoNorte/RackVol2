@@ -52,14 +52,14 @@ interface WorkspaceState {
 - `falseCeiling`: `{ enabled, height, includePlenumVolume }` — cara inferior sobre piso terminado.
 - `raisedFloor`: `{ enabled, plenumHeight, includePlenumVolume }`.
 - `windows[]`: `{ id, label, wall, offset, width, height, sillHeight }`.
-- `leaks[]`: `{ id, label, surface: 'wall'|'ceiling'|'floor', wall, offset, height, areaCm2, side: 'lower'|'upper' }`.
+- `leaks[]`: `{ id, label, surface: 'wall'|'ceiling'|'floor', wall, offset, height, areaCm2, side: 'lower'|'upper', notes }` (`notes` es comentario libre de hasta 160 caracteres; en techo/piso `offset` es el desplazamiento X desde el centro y `wall` queda `null`).
 - `hvacUnits[]`: `{ id, label, kind, width, depth, height, x, z, rotation, mount, subtractVolume }`.
 - `prvs[]`: `{ id, label, mount: 'wall'|'ceiling', wall, offset, height, areaCm2, count, openPressurePa }`.
 - Agregados derivados en `src/utils/roomFeatures.ts` (`computeRoomFeatureSummary`): alturas de piso/cielo, volúmenes de plenums, área de ventanas, totales de fugas y fracción inferior propuesta, volumen HVAC y área PRV instalada.
 - El cielo falso se mide desde el piso terminado; `sanitizeRoomFeatures` acota el plenum del piso y luego el cielo falso a la altura disponible, y `RoomMetrics` expone `finishedFloorY`, `ceilingBottomY`, `usableHeight`, `usableVolume`, `effectiveProtectedHeight`, volúmenes de plenums e `includedPlenumVolume`.
 
 ### `AppPreferences` (v3)
-- Capas: `showAnnotations`, `showGrid`, `showNozzles`, `glassOpacityScale`, `showFalseCeiling`, `showRaisedFloor`, `showWindows`, `showLeaks`, `showHvac`, `showPrv`. En Segmento 4 la UI de Configuración muestra solo las capas implementadas (cotas, grilla, boquillas, cielo falso y piso falso); el resto se conserva en el esquema como reservado para los segmentos 5–6.
+- Capas: `showAnnotations`, `showGrid`, `showNozzles`, `glassOpacityScale`, `showFalseCeiling`, `showRaisedFloor`, `showWindows`, `showLeaks`, `showHvac`, `showPrv`. La UI de Configuración muestra las capas implementadas: cotas, grilla, boquillas, cielo falso, piso falso, ventanas y fugas; `showHvac` y `showPrv` quedan reservadas para el segmento 6.
 - `dockMetrics`: `Record<DockMetricId, boolean>` con las 12 métricas del panel inferior; por defecto todas visibles. Si todas están ocultas, el dock muestra un aviso con acceso a Configuración.
 - `help`: `{ showTooltips, showShortcutHints, showWelcomeHelp }`.
 - `keyboard`: `{ enabled, bindings }` (`bindings` acotado a 48 entradas; se descartan claves peligrosas como `__proto__`).
@@ -107,7 +107,8 @@ interface WorkspaceState {
    - Columnas exportadas: `standard, direction, induced_pressure_Pa, fan_flow_m3h, source, baseline_Pa, inside_temp_C, outside_temp_C`.
    - El parser de importación (`parseReadingsText`) acepta separador `,`, `;` o `\t`, omite encabezados textuales, detecta `pressurize`/`depressurize` (o `+`/`-`), interpreta presión negativa como despresurización y convierte decimales con coma. Las filas importadas siempre se marcan `source: 'manual'`.
 3. **Ficha técnica (`SummaryModal.tsx` / `calculations.ts`):**
-   - Texto plano, TSV para Excel/Sheets y JSON completo; incluye métricas de plenums, altura útil/protegida efectiva y advertencias de estructura.
+   - Texto plano, TSV para Excel/Sheets y JSON completo; incluye métricas de plenums, altura útil/protegida efectiva, advertencias de estructura, ventanas (pared, offset, dimensiones y antepecho) y fugas (ubicación, área, zona inferior/superior, comentario, totales y F propuesto). El inventario de fugas es informativo y no sustituye EqLA₁₀.
+   - Las ventanas y fugas se editan en la pestaña **Ventanas y fugas** de `RoomModal.tsx` (`RoomOpeningsPanel.tsx`). Al guardar el recinto o cambiar la puerta, `adjustOpeningsToDoor()` desplaza las aberturas que invaden el vano de la puerta. El botón **Usar fugas configuradas como F** copia la fracción inferior propuesta a `fanTest.lowerLeakageFraction`, acotada al rango del modelo (`0.15..0.50`) y con confirmación.
 4. **Traspaso FanTestic Integrity (`src/utils/fantestic.ts` / `SummaryModal.tsx`):**
    - Guía de campos en texto plano (copiar/`.txt`), JSON estructurado `rackvol-fantestic-handoff/2` (`.json`) y CSV de lecturas Q-P `direction, induced_pressure_Pa, flow_m3h` con signo FanTestic (solo `source: 'manual'`; las DEMO se excluyen).
    - El handoff incluye los metadatos de `state.project`: edificio/dirección/cliente, operador, fecha/hora, ubicación del operador, base de `Maximum flooded volume` y método de hold (`holdCalculationMethod`/`holdCalculationSource`).

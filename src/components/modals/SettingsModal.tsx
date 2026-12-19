@@ -1,8 +1,10 @@
 import React, { useRef, useState } from 'react';
 import {
+  AppWindow,
   Building2,
   Database,
   Download,
+  Droplets,
   Eye,
   Grid3x3,
   Keyboard,
@@ -291,6 +293,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   icon: Building2,
                   checked: preferences.showRaisedFloor,
                 },
+                {
+                  key: 'showWindows' as const,
+                  label: 'Mostrar ventanas en paredes',
+                  icon: AppWindow,
+                  checked: preferences.showWindows,
+                },
+                {
+                  key: 'showLeaks' as const,
+                  label: 'Mostrar marcadores de fugas',
+                  icon: Droplets,
+                  checked: preferences.showLeaks,
+                },
               ].map((item) => {
                 const Icon = item.icon;
                 return (
@@ -318,8 +332,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               })}
 
               <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug">
-                Las capas de ventanas, fugas, climatización y PRV se añadirán cuando existan
-                esos elementos en el recinto (segmentos 5 y 6).
+                Las capas de climatización y PRV se añadirán cuando existan esos elementos en el
+                recinto (segmento 6).
               </p>
 
               <div className="pt-2 border-t border-slate-200 dark:border-slate-700 space-y-1">

@@ -19,7 +19,11 @@ import {
   buildFanTesticReadingsCsv,
 } from '../src/utils/fantestic';
 import { computeFanTestResults } from '../src/utils/physics';
-import { computeRoomFeatureSummary } from '../src/utils/roomFeatures';
+import {
+  adjustOpeningsToDoor,
+  computeRoomFeatureSummary,
+  windowOverlapsDoor,
+} from '../src/utils/roomFeatures';
 import {
   arrangeRacks,
   computePlacementGuides,
@@ -148,6 +152,107 @@ test('cielo y piso falso: volúmenes, altura útil y advertencia de altura prote
   );
   assert.equal(tallProtected.effectiveProtectedHeight, 2.5);
   assert.ok(tallProtected.featureWarnings.length > 0);
+});
+
+test('ventanas y fugas: saneamiento, totales y despeje de puerta', () => {
+  const base = createDefaultWorkspace();
+  const room = { name: 'Sala', width: 4, length: 5, height: 3, protectedHeight: 2.5 };
+  const dirty = {
+    ...base,
+    room,
+    features: {
+      ...base.features,
+      windows: [
+        {
+          id: 'dup',
+          label: '  Ventana Norte  ',
+          wall: 'north',
+          offset: 0,
+          width: 2,
+          height: 1.2,
+          sillHeight: 0.9,
+        },
+        {
+          id: 'dup',
+          label: '',
+          wall: 'inventado',
+          offset: 99,
+          width: 999,
+          height: 999,
+          sillHeight: 999,
+        },
+      ],
+      leaks: [
+        {
+          id: 'f1',
+          label: 'Pasacables',
+          surface: 'wall',
+          wall: 'south',
+          offset: 0,
+          height: 0.3,
+          areaCm2: 30,
+          side: 'lower',
+          notes: '  Junta sin sellar  ',
+        },
+        {
+          id: 'f2',
+          label: 'Techo',
+          surface: 'ceiling',
+          wall: 'north',
+          offset: 1,
+          height: 2.8,
+          areaCm2: 10,
+          side: 'upper',
+          notes: '',
+        },
+      ],
+    },
+  };
+  const clean = sanitizeWorkspace(dirty);
+  assert.equal(clean.features.windows.length, 2);
+  assert.equal(clean.features.windows[0].label, 'Ventana Norte');
+  assert.notEqual(clean.features.windows[0].id, clean.features.windows[1].id);
+  assert.equal(clean.features.windows[1].wall, 'north');
+  assert.ok(clean.features.windows[1].width <= 3.9);
+  assert.equal(clean.features.leaks[0].notes, 'Junta sin sellar');
+  assert.equal(clean.features.leaks[1].wall, null);
+  near(clean.features.leaks[1].offset, 1);
+
+  const summary = computeRoomFeatureSummary(clean.room, clean.features);
+  near(summary.windowArea, 2 * 1.2 + clean.features.windows[1].width * clean.features.windows[1].height);
+  near(summary.leakLowerAreaCm2, 30);
+  near(summary.leakUpperAreaCm2, 10);
+  near(summary.leakTotalAreaCm2, 40);
+  near(summary.leakLowerFraction ?? 0, 0.75);
+
+  const door = { ...base.door, wall: 'north' as const, offset: 0, width: 1.2, height: 2.1 };
+  const blocking = {
+    ...clean.features,
+    windows: [
+      {
+        id: 'w-door',
+        label: 'Ventana puerta',
+        wall: 'north' as const,
+        offset: 0,
+        width: 1,
+        height: 1,
+        sillHeight: 0.7,
+      },
+    ],
+    leaks: [],
+  };
+  assert.equal(windowOverlapsDoor(blocking.windows[0], room, door), true);
+  const adjusted = adjustOpeningsToDoor(blocking, room, door);
+  assert.equal(windowOverlapsDoor(adjusted.windows[0], room, door), false);
+  assert.notEqual(adjusted.windows[0].offset, 0);
+
+  // Una ventana por encima del dintel no necesita desplazarse
+  const aboveDoor = {
+    ...blocking,
+    windows: [{ ...blocking.windows[0], sillHeight: door.height + 0.2, height: 0.6 }],
+  };
+  assert.equal(windowOverlapsDoor(aboveDoor.windows[0], room, door), false);
+  assert.equal(adjustOpeningsToDoor(aboveDoor, room, door), aboveDoor);
 });
 
 test('parser de lecturas CSV/TSV detecta signo y filas inválidas', () => {

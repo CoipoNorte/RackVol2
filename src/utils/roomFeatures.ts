@@ -1,8 +1,16 @@
 import {
+  DoorConfig,
   ROOM_FEATURE_LIMITS,
   RoomConfig,
   RoomFeaturesConfig,
+  WallSide,
+  WindowSpec,
 } from '../types/rackvol';
+
+function roundTo(value: number, decimals = 2): number {
+  const factor = Math.pow(10, decimals);
+  return Math.round((value + Number.EPSILON) * factor) / factor;
+}
 
 export interface RoomFeatureSummary {
   /** Altura del piso terminado sobre el piso estructural (m). */
@@ -139,4 +147,108 @@ export function computeRoomFeatureSummary(
 /** Firma estable de la configuración de elementos del recinto para detectar cambios. */
 export function roomFeaturesSignature(features: RoomFeaturesConfig): string {
   return JSON.stringify(features);
+}
+
+export function wallLengthM(wall: WallSide, room: RoomConfig): number {
+  return wall === 'north' || wall === 'south' ? room.width : room.length;
+}
+
+/**
+ * Indica si una ventana pisa el vano de la puerta (misma pared, solape horizontal
+ * y vertical). `margin` añade un despeje mínimo en metros.
+ */
+export function windowOverlapsDoor(
+  win: Pick<WindowSpec, 'wall' | 'offset' | 'width' | 'height' | 'sillHeight'>,
+  room: RoomConfig,
+  door: DoorConfig,
+  margin = 0.08
+): boolean {
+  if (win.wall !== door.wall) return false;
+  if (win.sillHeight >= door.height + margin) return false;
+  const wallLen = wallLengthM(win.wall, room);
+  const winCenter = wallLen / 2 + win.offset;
+  const doorCenter = wallLen / 2 + door.offset;
+  return (
+    winCenter + win.width / 2 > doorCenter - door.width / 2 - margin + 1e-6 &&
+    winCenter - win.width / 2 < doorCenter + door.width / 2 + margin - 1e-6
+  );
+}
+
+function resolveOffsetAvoidingDoor(
+  offset: number,
+  halfWidth: number,
+  wallLen: number,
+  doorCenter: number,
+  doorHalf: number,
+  margin: number
+): number {
+  const edgePad = 0.05;
+  const minC = halfWidth + edgePad;
+  const maxC = Math.max(minC, wallLen - halfWidth - edgePad);
+  let center = wallLen / 2 + offset;
+  const blockedMin = doorCenter - doorHalf - margin - halfWidth;
+  const blockedMax = doorCenter + doorHalf + margin + halfWidth;
+  if (center > blockedMin && center < blockedMax) {
+    const canLeft = blockedMin >= minC - 1e-6;
+    const canRight = blockedMax <= maxC + 1e-6;
+    if (canLeft && canRight) {
+      center = center - blockedMin <= blockedMax - center ? blockedMin : blockedMax;
+    } else if (canLeft) {
+      center = blockedMin;
+    } else if (canRight) {
+      center = blockedMax;
+    } else {
+      center = center < doorCenter ? minC : maxC;
+    }
+  }
+  center = Math.min(maxC, Math.max(minC, center));
+  return roundTo(center - wallLen / 2, 3);
+}
+
+/**
+ * Desplaza ventanas y fugas de pared que invaden el vano de la puerta.
+ * No altera las que ya están despejadas; devuelve una copia nueva.
+ */
+export function adjustOpeningsToDoor(
+  features: RoomFeaturesConfig,
+  room: RoomConfig,
+  door: DoorConfig,
+  margin = 0.08
+): RoomFeaturesConfig {
+  let changed = false;
+  const windows = features.windows.map((win) => {
+    if (!windowOverlapsDoor(win, room, door, margin)) return win;
+    const wallLen = wallLengthM(win.wall, room);
+    const offset = resolveOffsetAvoidingDoor(
+      win.offset,
+      win.width / 2,
+      wallLen,
+      wallLen / 2 + door.offset,
+      door.width / 2,
+      margin
+    );
+    changed = true;
+    return { ...win, offset };
+  });
+  const leaks = features.leaks.map((leak) => {
+    if (leak.surface !== 'wall' || leak.wall !== door.wall) return leak;
+    if (leak.height >= door.height + margin) return leak;
+    const wallLen = wallLengthM(door.wall, room);
+    const center = wallLen / 2 + leak.offset;
+    const doorCenter = wallLen / 2 + door.offset;
+    const blockedMin = doorCenter - door.width / 2 - margin;
+    const blockedMax = doorCenter + door.width / 2 + margin;
+    if (center <= blockedMin || center >= blockedMax) return leak;
+    const offset = resolveOffsetAvoidingDoor(
+      leak.offset,
+      0,
+      wallLen,
+      doorCenter,
+      door.width / 2,
+      margin
+    );
+    changed = true;
+    return { ...leak, offset };
+  });
+  return changed ? { ...features, windows, leaks } : features;
 }

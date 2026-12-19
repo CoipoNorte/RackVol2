@@ -150,6 +150,8 @@ export class RackVolScene {
   private featuresSig = '';
   private showRaisedFloor = true;
   private showFalseCeiling = true;
+  private showWindows = true;
+  private showLeaks = true;
 
   // Estructura del recinto (cielo falso, piso falso)
   private roomStructure: RoomStructureMeshes | null = null;
@@ -488,6 +490,8 @@ export class RackVolScene {
     this.glassOpacityScale = opts.glassOpacityScale;
     this.showRaisedFloor = opts.showRaisedFloor;
     this.showFalseCeiling = opts.showFalseCeiling;
+    this.showWindows = opts.showWindows;
+    this.showLeaks = opts.showLeaks;
 
     const isDark = opts.theme === 'dark';
     const bgHex = isDark ? '#0b1220' : '#e4ebf2';
@@ -538,6 +542,8 @@ export class RackVolScene {
       updateRoomStructureVisibility(this.roomStructure, {
         showRaisedFloor: opts.showRaisedFloor,
         showFalseCeiling: opts.showFalseCeiling,
+        showWindows: opts.showWindows,
+        showLeaks: opts.showLeaks,
       });
     }
 
@@ -1110,6 +1116,8 @@ export class RackVolScene {
     updateRoomStructureVisibility(this.roomStructure, {
       showRaisedFloor: this.showRaisedFloor,
       showFalseCeiling: this.showFalseCeiling,
+      showWindows: this.showWindows,
+      showLeaks: this.showLeaks,
     });
     this.scene.add(this.roomStructure.group);
   }

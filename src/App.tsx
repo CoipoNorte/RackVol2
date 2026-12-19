@@ -44,6 +44,7 @@ import { computeRoomMetrics, fmtNum, roundTo } from './utils/calculations';
 import { cn } from './utils/cn';
 import { simulateFanTestReadings } from './utils/fanTestAnalysis';
 import { computeFanTestResults } from './utils/physics';
+import { adjustOpeningsToDoor } from './utils/roomFeatures';
 import {
   arrangeRacks,
   clampDoorToRoom,
@@ -56,7 +57,7 @@ import {
 
 type ActiveModal =
   | null
-  | { type: 'room'; tab: 'room' | 'env' }
+  | { type: 'room'; tab: 'room' | 'env' | 'features' | 'structure' }
   | { type: 'door' }
   | { type: 'racks' }
   | { type: 'layout' }
@@ -203,6 +204,7 @@ export function App() {
       setWorkspace((prev) => {
         const nextDoor = clampDoorToRoom(prev.door, nextRoom);
         const fitted = fitRacksToRoom(prev.racks, nextRoom, nextDoor);
+        const safeFeatures = adjustOpeningsToDoor(nextFeatures, nextRoom, nextDoor);
         if (fitted.overflowCount > 0) {
           showToast(
             `Recinto guardado. ${fitted.overflowCount} rack(s) requieren revisar espacio o medidas.`,
@@ -224,7 +226,7 @@ export function App() {
           environment: nextEnv,
           door: nextDoor,
           racks: fitted.racks,
-          features: nextFeatures,
+          features: safeFeatures,
           gasAgent: nextAgent,
           fanTest: spec
             ? {
@@ -255,11 +257,15 @@ export function App() {
   }, [showToast]);
 
   const handleDoorChange = useCallback((nextDoor: DoorConfig) => {
-    setWorkspace((prev) => ({
-      ...prev,
-      door: clampDoorToRoom(nextDoor, prev.room),
-    }));
-  }, []);
+    setWorkspace((prev) => {
+      const door = clampDoorToRoom(nextDoor, prev.room);
+      const features = adjustOpeningsToDoor(prev.features, prev.room, door);
+      if (features !== prev.features) {
+        showToast('Se despejaron ventanas o fugas que coincidían con la puerta.', 'info');
+      }
+      return { ...prev, door, features };
+    });
+  }, [showToast]);
 
   const handleChangePreferences = useCallback((next: AppPreferences) => {
     setWorkspace((prev) => ({ ...prev, preferences: next }));
@@ -278,6 +284,18 @@ export function App() {
   const handleChangeFanTest = useCallback((next: FanTestConfig) => {
     setWorkspace((prev) => ({ ...prev, fanTest: next }));
   }, []);
+
+  const handleApplyLowerLeakageFraction = useCallback(
+    (fraction: number) => {
+      const clamped = Math.max(0.15, Math.min(0.5, Math.round(fraction * 100) / 100));
+      setWorkspace((prev) => ({
+        ...prev,
+        fanTest: { ...prev.fanTest, lowerLeakageFraction: clamped },
+      }));
+      showToast(`Fracción inferior F actualizada a ${clamped.toFixed(2)}.`, 'success');
+    },
+    [showToast]
+  );
 
   const handleChangeAgent = useCallback((agent: GasAgent) => {
     setWorkspace((prev) => ({ ...prev, gasAgent: agent }));
@@ -733,15 +751,19 @@ export function App() {
         open={activeModal?.type === 'room'}
         initialTab={activeModal?.type === 'room' ? activeModal.tab : 'room'}
         room={workspace.room}
+        door={workspace.door}
         environment={workspace.environment}
         features={workspace.features}
         gasAgent={workspace.gasAgent}
         racksVolume={metrics.racksVolume}
         tallestHeight={metrics.tallestRack?.height ?? 0}
+        elaCm2={fanTestResults.elaCm2}
+        lowerLeakageFraction={workspace.fanTest.lowerLeakageFraction}
         onClose={() => setActiveModal(null)}
         onSave={handleSaveRoom}
         onResetDefault={handleResetDefault}
         onCopied={handleCopied}
+        onApplyLowerLeakageFraction={handleApplyLowerLeakageFraction}
       />
 
       <DoorModal

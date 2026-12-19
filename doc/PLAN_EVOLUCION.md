@@ -91,13 +91,13 @@ Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` completado y desplegado.
 
 ## Segmento 5 — Recinto: ventanas y fugas
 
-- [ ] CRUD de **ventanas** en la pestaña de Recinto: pared (`N/S/E/O`), posición a lo largo (`offset`), ancho, alto y antepecho; límites de sala y despeje de puerta.
-- [ ] Render 3D de ventanas en `roomStructure.ts`: marco + vidrio translúcido sobre la pared existente (sin agujeros CSG), etiqueta opcional; selección desde el visor si es viable o edición desde modal.
-- [ ] CRUD de **fugas**: nombre, ubicación (`pared/techo/piso`), altura/lado, área (`cm²`) y comentario; lista con totales **inferior vs superior** y porcentaje `F` propuesto.
-- [ ] Botón "Usar fugas configuradas como F" que copie la fracción inferior a `fanTest.lowerLeakageFraction` (con confirmación); mostrar comparativa contra `EqLA₁₀` actual sin sustituirla.
-- [ ] Marcadores 3D de fugas (puntos/chips discretos por área) con capa conmutable.
-- [ ] Incluir ventanas y fugas en importación/exportación JSON, reporte de ficha y `doc/DATOS_Y_PERSISTENCIA.md`.
-- [ ] `./deploy.sh` del segmento. **Criterio:** altas/bajas/ediciones quedan saneadas y persistidas; totales de fugas correctos; nada tapa la puerta.
+- [x] CRUD de **ventanas** en la pestaña de Recinto: pared (`N/S/E/O`), posición a lo largo (`offset`), ancho, alto y antepecho; límites de sala y despeje de puerta.
+- [x] Render 3D de ventanas en `roomStructure.ts`: marco + vidrio translúcido sobre la pared existente (sin agujeros CSG), etiqueta opcional; selección desde el visor si es viable o edición desde modal.
+- [x] CRUD de **fugas**: nombre, ubicación (`pared/techo/piso`), altura/lado, área (`cm²`) y comentario; lista con totales **inferior vs superior** y porcentaje `F` propuesto.
+- [x] Botón "Usar fugas configuradas como F" que copie la fracción inferior a `fanTest.lowerLeakageFraction` (con confirmación); mostrar comparativa contra `EqLA₁₀` actual sin sustituirla.
+- [x] Marcadores 3D de fugas (puntos/chips discretos por área) con capa conmutable.
+- [x] Incluir ventanas y fugas en importación/exportación JSON, reporte de ficha y `doc/DATOS_Y_PERSISTENCIA.md`.
+- [x] `./deploy.sh` del segmento. **Criterio:** altas/bajas/ediciones quedan saneadas y persistidas; totales de fugas correctos; nada tapa la puerta.
 
 ## Segmento 6 — Recinto: climatización (AirCondition) y PRV
 

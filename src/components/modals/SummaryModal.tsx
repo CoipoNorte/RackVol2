@@ -20,6 +20,7 @@ import {
 } from '../../utils/fantestic';
 import { computeFanTestResults } from '../../utils/physics';
 import { computeVentingEstimate, solveMaxAllowableEla10 } from '../../utils/ventingModel';
+import { computeRoomFeatureSummary } from '../../utils/roomFeatures';
 import { CopyButton } from '../CopyButton';
 import { Modal } from '../Modal';
 
@@ -40,7 +41,8 @@ export const SummaryModal: React.FC<SummaryModalProps> = ({
   onCopied,
   onChangeProject,
 }) => {
-  const { room, environment, door, racks, gasAgent, project } = state;
+  const { room, environment, door, racks, gasAgent, project, features } = state;
+  const featureSummary = computeRoomFeatureSummary(room, features);
   const spec = getGasAgentSpec(gasAgent);
   const ftRes = computeFanTestResults(room, metrics, environment, state.fanTest, gasAgent);
   const maxEla = solveMaxAllowableEla10(
@@ -93,6 +95,27 @@ export const SummaryModal: React.FC<SummaryModalProps> = ({
     { label: 'Plenum cielo falso', display: `${fmtNum(metrics.ceilingPlenumVolume)} m³`, copy: fmtNum(metrics.ceilingPlenumVolume) },
     { label: 'Plenums incluidos en volumen', display: `${fmtNum(metrics.includedPlenumVolume)} m³`, copy: fmtNum(metrics.includedPlenumVolume) },
     { label: 'Volumen neto protegido', display: `${fmtNum(metrics.protectedNetVolume)} m³`, copy: fmtNum(metrics.protectedNetVolume) },
+    {
+      label: 'Ventanas configuradas',
+      display: `${features.windows.length} · área ${fmtNum(featureSummary.windowArea)} m²`,
+      copy: fmtNum(featureSummary.windowArea),
+    },
+    {
+      label: 'Fugas inventariadas (inf. / sup.)',
+      display: `${fmtNum(featureSummary.leakLowerAreaCm2, 1)} / ${fmtNum(featureSummary.leakUpperAreaCm2, 1)} cm² · total ${fmtNum(featureSummary.leakTotalAreaCm2, 1)} cm²`,
+      copy: `${fmtNum(featureSummary.leakLowerAreaCm2, 1)}\t${fmtNum(featureSummary.leakUpperAreaCm2, 1)}`,
+    },
+    {
+      label: 'F propuesto por inventario de fugas',
+      display:
+        featureSummary.leakLowerFraction === null
+          ? '— (sin fugas)'
+          : `${fmtNum(featureSummary.leakLowerFraction * 100, 1)} % (${fmtNum(featureSummary.leakLowerFraction, 2)})`,
+      copy:
+        featureSummary.leakLowerFraction === null
+          ? '—'
+          : fmtNum(featureSummary.leakLowerFraction, 2),
+    },
     {
       label: 'Rack más alto',
       display: metrics.tallestRack

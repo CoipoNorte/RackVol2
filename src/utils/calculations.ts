@@ -162,7 +162,20 @@ export function buildTextReport(state: WorkspaceState, metrics: RoomMetrics): st
         `Volumen de la sala útil: ${fmtNum(metrics.usableVolume)} m³`,
         `Volumen de plenums incluido en bruto/neto: ${fmtNum(metrics.includedPlenumVolume)} m³`,
         `Fugas configuradas: inferior ${fmtNum(featureSummary?.leakLowerAreaCm2 ?? 0, 1)} cm² · superior ${fmtNum(featureSummary?.leakUpperAreaCm2 ?? 0, 1)} cm² · F propuesto ${featureSummary?.leakLowerFraction === null || featureSummary?.leakLowerFraction === undefined ? '—' : fmtNum(featureSummary.leakLowerFraction, 2)}`,
+        ...features.leaks.map((l) => {
+          const loc =
+            l.surface === 'wall'
+              ? `pared ${l.wall ? WALL_META[l.wall].label : '—'} · Δ ${fmtNum(l.offset)} m · h ${fmtNum(l.height)} m`
+              : l.surface === 'ceiling'
+                ? `techo · ΔX ${fmtNum(l.offset)} m`
+                : `piso · ΔX ${fmtNum(l.offset)} m`;
+          return `  · Fuga ${l.label}: ${loc} · ${fmtNum(l.areaCm2, 1)} cm² · ${l.side === 'lower' ? 'inferior' : 'superior'}${l.notes ? ` · ${l.notes}` : ''}`;
+        }),
         `Ventanas configuradas: ${features.windows.length} (área ${fmtNum(featureSummary?.windowArea ?? 0)} m²) · HVAC: ${features.hvacUnits.length} · PRV: ${featureSummary?.prvInstalledAreaCm2 ? fmtNum(featureSummary.prvInstalledAreaCm2, 1) + ' cm² instalados' : 'sin PRV configuradas'}`,
+        ...features.windows.map(
+          (w) =>
+            `  · Ventana ${w.label}: pared ${WALL_META[w.wall].label} · Δ ${fmtNum(w.offset)} m · ${fmtNum(w.width)}×${fmtNum(w.height)} m · antepecho ${fmtNum(w.sillHeight)} m`
+        ),
         ...(metrics.featureWarnings.length > 0
           ? [`Advertencias: ${metrics.featureWarnings.join(' | ')}`]
           : []),
@@ -242,7 +255,8 @@ export function buildTextReport(state: WorkspaceState, metrics: RoomMetrics): st
 }
 
 export function buildTsvReport(state: WorkspaceState, metrics: RoomMetrics): string {
-  const { room, environment, door, racks, gasAgent } = state;
+  const { room, environment, door, racks, gasAgent, features } = state;
+  const featureSummary = computeRoomFeatureSummary(room, features);
   const ftRes = computeFanTestResults(room, metrics, environment, state.fanTest, gasAgent);
   const maxEla = solveMaxAllowableEla10(
     room,
@@ -282,6 +296,18 @@ export function buildTsvReport(state: WorkspaceState, metrics: RoomMetrics): str
     ['Volumen plenum cielo falso', fmtNum(metrics.ceilingPlenumVolume), 'm³'],
     ['Volumen plenum piso falso', fmtNum(metrics.raisedFloorPlenumVolume), 'm³'],
     ['Volumen plenums incluido', fmtNum(metrics.includedPlenumVolume), 'm³'],
+    ['Ventanas configuradas', String(features.windows.length), 'u'],
+    ['Área de ventanas', fmtNum(featureSummary.windowArea), 'm²'],
+    ['Fugas inferiores', fmtNum(featureSummary.leakLowerAreaCm2, 1), 'cm²'],
+    ['Fugas superiores', fmtNum(featureSummary.leakUpperAreaCm2, 1), 'cm²'],
+    ['Fugas total inventariado', fmtNum(featureSummary.leakTotalAreaCm2, 1), 'cm²'],
+    [
+      'F propuesto por inventario',
+      featureSummary.leakLowerFraction === null
+        ? '—'
+        : fmtNum(featureSummary.leakLowerFraction, 3),
+      'fracción',
+    ],
     ['Volumen bruto', fmtNum(metrics.grossVolume), 'm³'],
     ['Cantidad de racks', String(racks.length), 'u'],
     ['Volumen racks', fmtNum(metrics.racksVolume), 'm³'],
@@ -318,6 +344,26 @@ export function buildTsvReport(state: WorkspaceState, metrics: RoomMetrics): str
     ['Pico sobrepresión est.', fmtNum(venting.peakPressurePa, 0), 'Pa'],
     ['PRV adicional est.', fmtNum(venting.additionalPrvCm2, 0), 'cm²'],
   ];
+  for (const w of features.windows) {
+    rows.push([
+      `Ventana · ${w.label}`,
+      `Pared ${WALL_META[w.wall].label} · Δ ${fmtNum(w.offset)} m · ${fmtNum(w.width)}×${fmtNum(w.height)} m · antepecho ${fmtNum(w.sillHeight)} m`,
+      'm',
+    ]);
+  }
+  for (const l of features.leaks) {
+    rows.push([
+      `Fuga · ${l.label}`,
+      `${
+        l.surface === 'wall'
+          ? `Pared ${l.wall ? WALL_META[l.wall].label : '—'} · Δ ${fmtNum(l.offset)} m · h ${fmtNum(l.height)} m`
+          : l.surface === 'ceiling'
+            ? `Techo · ΔX ${fmtNum(l.offset)} m`
+            : `Piso · ΔX ${fmtNum(l.offset)} m`
+      } · ${fmtNum(l.areaCm2, 1)} cm² · ${l.side === 'lower' ? 'inferior' : 'superior'}${l.notes ? ` · ${l.notes}` : ''}`,
+      'cm²',
+    ]);
+  }
   for (const reading of state.fanTest.readings) {
     const source = reading.source === 'simulated' ? 'DEMO' : 'MANUAL';
     const direction = reading.direction === 'pressurize' ? 'presuriza +' : 'despresuriza -';

@@ -15,7 +15,28 @@ export interface RoomStructureMeshes {
   ceilingGrid: THREE.Group | null;
   /** Marcadores de cotas Y */
   elevationMarkers: THREE.Group | null;
+  /** Ventanas documentadas (marco + vidrio translúcido) */
+  windowsGroup: THREE.Group | null;
+  /** Marcadores 3D de fugas inventariadas */
+  leaksGroup: THREE.Group | null;
   dispose: () => void;
+}
+
+function makeSafeLabel(html: string, position: THREE.Vector3): CSS2DObject {
+  const el = document.createElement('div');
+  el.className = 'rv-dim-pill rv-structure-label';
+  el.textContent = html;
+  const obj = new CSS2DObject(el);
+  obj.position.copy(position);
+  return obj;
+}
+
+function clampValue(v: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, v));
+}
+
+function wallLenFor(wall: 'north' | 'south' | 'east' | 'west', room: RoomConfig): number {
+  return wall === 'north' || wall === 'south' ? room.width : room.length;
 }
 
 function makeStructureLabel(html: string, position: THREE.Vector3): CSS2DObject {
@@ -377,12 +398,182 @@ export function buildRoomStructure(
     features.raisedFloor.enabled || features.falseCeiling.enabled;
   group.add(elevationMarkers);
 
+  // ------------------------------------------------------------------
+  // 4. VENTANAS — marco + vidrio translúcido sobre la pared (sin CSG)
+  // ------------------------------------------------------------------
+  const windowsGroup = new THREE.Group();
+  windowsGroup.name = 'room-windows';
+  group.add(windowsGroup);
+
+  if (features.windows.length > 0) {
+    const frameMat = track(
+      new THREE.MeshStandardMaterial({
+        color: isDark ? '#cbd5e1' : '#475569',
+        metalness: 0.55,
+        roughness: 0.35,
+      })
+    );
+    const glassMat = track(
+      new THREE.MeshStandardMaterial({
+        color: isDark ? '#7dd3fc' : '#38bdf8',
+        metalness: 0.1,
+        roughness: 0.12,
+        transparent: true,
+        opacity: isDark ? 0.34 : 0.28,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      })
+    );
+    const barT = 0.05;
+    const frameDepth = 0.07;
+
+    for (const win of features.windows) {
+      const wallLen = wallLenFor(win.wall, room);
+      const w = Math.max(0.05, Math.min(win.width, wallLen - 0.05));
+      const h = Math.max(0.05, Math.min(win.height, Math.max(0.05, summary.usableHeight)));
+      const offMax = Math.max(0, wallLen / 2 - w / 2 - 0.05);
+      const offset = clampValue(win.offset, -offMax, offMax);
+      const u = wallLen / 2 + offset;
+      const yCenter = floorY + win.sillHeight + h / 2;
+      const winGroup = new THREE.Group();
+      winGroup.name = `window-${win.id}`;
+
+      const addFrameBar = (bw: number, bh: number, x: number, y: number) => {
+        const bar = new THREE.Mesh(
+          track(new THREE.BoxGeometry(bw, bh, frameDepth)),
+          frameMat
+        );
+        bar.position.set(x, y, 0);
+        winGroup.add(bar);
+      };
+      addFrameBar(barT, h, -w / 2 + barT / 2, 0);
+      addFrameBar(barT, h, w / 2 - barT / 2, 0);
+      addFrameBar(Math.max(0.05, w - barT * 2), barT, 0, h / 2 - barT / 2);
+      addFrameBar(Math.max(0.05, w - barT * 2), barT, 0, -h / 2 + barT / 2);
+      // Parteluz central discreto
+      addFrameBar(0.03, Math.max(0.05, h - barT * 2), 0, 0);
+
+      const glass = new THREE.Mesh(
+        track(new THREE.BoxGeometry(Math.max(0.05, w - barT * 2), Math.max(0.05, h - barT * 2), 0.018)),
+        glassMat
+      );
+      glass.renderOrder = 4;
+      winGroup.add(glass);
+
+      const sill = new THREE.Mesh(
+        track(new THREE.BoxGeometry(w + 0.08, 0.035, 0.11)),
+        frameMat
+      );
+      sill.position.set(0, -h / 2 - 0.018, 0.02);
+      winGroup.add(sill);
+
+      const inset = 0.045;
+      if (win.wall === 'north') {
+        winGroup.position.set(u, yCenter, inset);
+      } else if (win.wall === 'south') {
+        winGroup.position.set(u, yCenter, L - inset);
+      } else if (win.wall === 'west') {
+        winGroup.rotation.y = Math.PI / 2;
+        winGroup.position.set(inset, yCenter, u);
+      } else {
+        winGroup.rotation.y = Math.PI / 2;
+        winGroup.position.set(W - inset, yCenter, u);
+      }
+      windowsGroup.add(winGroup);
+
+      const winLabel = makeSafeLabel(
+        `${win.label} · ${fmtNum(w)}×${fmtNum(h)} m`,
+        new THREE.Vector3(u, yCenter + h / 2 + 0.14, win.wall === 'north' ? inset : win.wall === 'south' ? L - inset : win.wall === 'west' ? inset : W - inset)
+      );
+      labels.push(winLabel);
+      windowsGroup.add(winLabel);
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // 5. FUGAS — marcadores discretos por área y zona (inferior/superior)
+  // ------------------------------------------------------------------
+  const leaksGroup = new THREE.Group();
+  leaksGroup.name = 'room-leaks';
+  group.add(leaksGroup);
+
+  if (features.leaks.length > 0) {
+    const sphereGeo = track(new THREE.SphereGeometry(1, 14, 10));
+    const lowerMat = track(
+      new THREE.MeshStandardMaterial({
+        color: '#f59e0b',
+        emissive: '#b45309',
+        emissiveIntensity: isDark ? 0.6 : 0.25,
+        roughness: 0.4,
+        metalness: 0.1,
+      })
+    );
+    const upperMat = track(
+      new THREE.MeshStandardMaterial({
+        color: '#a855f7',
+        emissive: '#7e22ce',
+        emissiveIntensity: isDark ? 0.6 : 0.25,
+        roughness: 0.4,
+        metalness: 0.1,
+      })
+    );
+
+    for (const leak of features.leaks) {
+      const radius = clampValue(0.045 + Math.sqrt(Math.max(0, leak.areaCm2)) * 0.0035, 0.045, 0.14);
+      let px = W / 2;
+      let py = floorY + clampValue(leak.height, 0.08, Math.max(0.08, H - 0.08));
+      let pz = L / 2;
+
+      if (leak.surface === 'wall' && leak.wall) {
+        const wallLen = wallLenFor(leak.wall, room);
+        const offMax = Math.max(0, wallLen / 2 - 0.05);
+        const u = wallLen / 2 + clampValue(leak.offset, -offMax, offMax);
+        const inset = 0.075;
+        if (leak.wall === 'north') {
+          px = u;
+          pz = inset;
+        } else if (leak.wall === 'south') {
+          px = u;
+          pz = L - inset;
+        } else if (leak.wall === 'west') {
+          px = inset;
+          pz = u;
+        } else {
+          px = W - inset;
+          pz = u;
+        }
+        py = floorY + clampValue(leak.height, 0.08, Math.max(0.08, summary.usableHeight - 0.08));
+      } else if (leak.surface === 'ceiling') {
+        px = W / 2 + clampValue(leak.offset, -(W / 2 - 0.08), W / 2 - 0.08);
+        py = ceilingY - 0.09;
+      } else {
+        px = W / 2 + clampValue(leak.offset, -(W / 2 - 0.08), W / 2 - 0.08);
+        py = floorY + 0.09;
+      }
+
+      const marker = new THREE.Mesh(sphereGeo, leak.side === 'lower' ? lowerMat : upperMat);
+      marker.position.set(px, py, pz);
+      marker.scale.setScalar(radius);
+      marker.renderOrder = 6;
+      leaksGroup.add(marker);
+
+      const leakLabel = makeSafeLabel(
+        `${leak.label} · ${fmtNum(leak.areaCm2, 1)} cm² · ${leak.side === 'lower' ? 'inf.' : 'sup.'}`,
+        new THREE.Vector3(px, py + radius + 0.12, pz)
+      );
+      labels.push(leakLabel);
+      leaksGroup.add(leakLabel);
+    }
+  }
+
   return {
     group,
     raisedFloorPlenum,
     falseCeilingPlenum,
     ceilingGrid,
     elevationMarkers,
+    windowsGroup,
+    leaksGroup,
     dispose: () => {
       for (const l of labels) {
         l.removeFromParent();
@@ -398,8 +589,21 @@ export function buildRoomStructure(
  */
 export function updateRoomStructureVisibility(
   meshes: RoomStructureMeshes,
-  prefs: { showRaisedFloor: boolean; showFalseCeiling: boolean }
+  prefs: {
+    showRaisedFloor: boolean;
+    showFalseCeiling: boolean;
+    showWindows?: boolean;
+    showLeaks?: boolean;
+    showHvac?: boolean;
+    showPrv?: boolean;
+  }
 ): void {
+  if (meshes.windowsGroup) {
+    meshes.windowsGroup.visible = prefs.showWindows ?? true;
+  }
+  if (meshes.leaksGroup) {
+    meshes.leaksGroup.visible = prefs.showLeaks ?? true;
+  }
   if (meshes.raisedFloorPlenum) {
     meshes.raisedFloorPlenum.visible = prefs.showRaisedFloor;
   }
