@@ -80,3 +80,12 @@ Generación 100 % procedural sin assets externos (esencial para `vite-plugin-sin
 | `diagonal` | `tryArrangeDiagonal` | Malla inclinada `diagonalAngleDeg` (`±30°/±45°`), prueba columnas óptimas y 9 desplazamientos de centrado. |
 | `islands` | `tryArrangeIslands` | Clústeres de `islandSize` racks (4–9, con fallback automático `[4,5,6,8,9]`) con pasillos perimetrales. |
 | `compact` | `tryArrangeCompact` | Compara grilla apretada a `0°` vs `90°` y elige la de menor profundidad ocupada. |
+
+### 3.1 Edición 3D de objetos (`objectGeometry.ts`)
+
+- **Huellas exactas en mundo (`getObjectWorldFootprint`):** `box` → un rectángulo orientado; `l-shape` → dos rectángulos (brazos de la L, `getObjectFootprintRects`); `cylinder` → círculo de radio `min(width, depth) / 2`. La rotación sigue la misma convención que `getAxes()` (`rotation.y = degToRad(rotation)` en Three.js).
+- **Colisiones (`doFootprintShapesCollide`):** SAT rect-rect reutilizando `doRectsCollide`, rect-círculo por proyección al eje local del rectángulo y círculo-círculo por distancia entre centros; separación `OBJECT_MIN_GAP = 0.04 m` y margen de pared `OBJECT_WALL_MARGIN = 0.04 m`.
+- **Franja vertical:** dos objetos/racks solo colisionan si sus rangos `[elevation, elevation + height]` se solapan; así un monitor con `elevation = 0.75` puede apoyarse sobre un escritorio de `height = 0.75`.
+- **Arrastre (`resolveObjectDragPosition`):** snap configurable (`snapStepM`, desactivable con `Alt`), recorte a paredes (`clampRectToRoom`), deslizamiento independiente en X/Z si el destino choca y acercamiento binario al borde del obstáculo para no penetrarlo; devuelve `blocked` para el HUD.
+- **Guías (`computeObjectPlacementGuides`):** reutiliza `computeRectPlacementGuides` (centro de sala, paredes y bordes de otros objetos/racks) con imán suave solo si la posición sigue siendo válida.
+- **Selección en escena:** clic corto selecciona (sin abrir modal), doble clic o `Enter` abre `ObjectEditModal`; `setHighlight` pinta marco de aristas y huella en azul (seleccionado), celeste (hover) o rojo (bloqueado por colisión). Un segundo dedo en móvil cancela el arrastre y devuelve el control a `OrbitControls`.

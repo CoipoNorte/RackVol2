@@ -22,6 +22,10 @@ import {
   resolveRackDragPosition,
   Vec2,
 } from '../utils/rackLayout';
+import {
+  computeObjectPlacementGuides,
+  resolveObjectDragPosition,
+} from '../utils/objectGeometry';
 import { computeRoomFeatureSummary, RoomFeatureSummary } from '../utils/roomFeatures';
 import { AirflowSimulation } from './builders/airflowSim';
 import {
@@ -68,6 +72,15 @@ export interface RackDragInfo {
   snapping: boolean;
 }
 
+export interface ObjectDragInfo {
+  objectId: string;
+  x: number;
+  z: number;
+  rotation: number;
+  blocked: boolean;
+  snapping: boolean;
+}
+
 export interface SceneCallbacks {
   onRackClick: (rackId: string) => void;
   onRackSelect: (rackId: string | null) => void;
@@ -75,13 +88,30 @@ export interface SceneCallbacks {
   onRackDrag?: (info: RackDragInfo | null) => void;
   onDoorClick: () => void;
   onGasStatus: (status: GasSimStatus) => void;
-  onObjectClick?: (objectId: string) => void;
+  /** Selección de un objeto (clic corto, inicio de arrastre o fondo para deseleccionar). */
+  onObjectSelect?: (objectId: string | null) => void;
+  /** Doble clic sobre un objeto: abre su edición numérica. */
+  onObjectOpen?: (objectId: string) => void;
+  /** Fin de arrastre válido de un objeto. */
+  onObjectMoveEnd?: (objectId: string, x: number, z: number) => void;
+  onObjectDrag?: (info: ObjectDragInfo | null) => void;
 }
 
 export type CameraPreset = 'iso' | 'top';
 
 interface DragState {
   rackId: string;
+  pointerId: number;
+  startClientX: number;
+  startClientY: number;
+  dragging: boolean;
+  grabOffset: Vec2;
+  lastValid: Vec2;
+  blocked: boolean;
+}
+
+interface ObjectDragState {
+  objectId: string;
   pointerId: number;
   startClientX: number;
   startClientY: number;
@@ -153,6 +183,8 @@ export class RackVolScene {
   private objects: RoomObject[] = [];
   private selectedRackId: string | null = null;
   private hoveredRackId: string | null = null;
+  private selectedObjectId: string | null = null;
+  private hoveredObjectId: string | null = null;
   private tallestRackId: string | null = null;
   private tallestTiedCount = 0;
   private roomSig = '';
@@ -182,8 +214,8 @@ export class RackVolScene {
   private floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private hitPoint = new THREE.Vector3();
   private dragState: DragState | null = null;
+  private objectDragState: ObjectDragState | null = null;
   private doorPointerDown: { x: number; y: number; id: number } | null = null;
-  private objectPointerDown: { x: number; y: number; id: number; objectId: string } | null = null;
   private bgPointerDown: { x: number; y: number; id: number } | null = null;
 
   // Transición suave de cámara
@@ -410,6 +442,7 @@ export class RackVolScene {
     // Eventos de puntero y redimensionado
     const dom = this.renderer.domElement;
     dom.addEventListener('pointerdown', this.handlePointerDown);
+    dom.addEventListener('dblclick', this.handleDoubleClick);
     window.addEventListener('pointermove', this.handlePointerMove);
     window.addEventListener('pointerup', this.handlePointerUp);
     window.addEventListener('pointercancel', this.handlePointerUp);
@@ -429,7 +462,8 @@ export class RackVolScene {
     tallestRack: RackItem | null,
     tallestTiedCount: number,
     features?: RoomFeaturesConfig,
-    objects: RoomObject[] = []
+    objects: RoomObject[] = [],
+    selectedObjectId: string | null = null
   ): void {
     const prevRoom = this.room;
     this.room = { ...room };
@@ -442,6 +476,7 @@ export class RackVolScene {
     this.racks = racks;
     this.objects = objects;
     this.selectedRackId = selectedRackId;
+    this.selectedObjectId = selectedObjectId;
     this.tallestRackId = tallestRack?.id ?? null;
     this.tallestTiedCount = tallestTiedCount;
 
@@ -1228,8 +1263,17 @@ export class RackVolScene {
         this.objectVisuals.set(obj.id, vis);
         this.objectsGroup.add(vis.group);
       }
-      vis.group.position.set(obj.x, baseY + obj.elevation, obj.z);
-      vis.group.rotation.y = THREE.MathUtils.degToRad(obj.rotation);
+      const isDraggingThis =
+        this.objectDragState?.dragging && this.objectDragState.objectId === obj.id;
+      if (!isDraggingThis) {
+        vis.group.position.set(obj.x, baseY + obj.elevation, obj.z);
+        vis.group.rotation.y = THREE.MathUtils.degToRad(obj.rotation);
+      }
+      vis.setHighlight({
+        selected: obj.id === this.selectedObjectId,
+        hovered: obj.id === this.hoveredObjectId,
+        blocked: Boolean(isDraggingThis && this.objectDragState?.blocked),
+      });
     }
   }
 
@@ -1262,7 +1306,7 @@ export class RackVolScene {
     }
   }
 
-  private updatePointerNdc(e: PointerEvent): void {
+  private updatePointerNdc(e: { clientX: number; clientY: number }): void {
     const rect = this.renderer.domElement.getBoundingClientRect();
     this.pointerNdc.x = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
     this.pointerNdc.y = -((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
@@ -1283,7 +1327,7 @@ export class RackVolScene {
     return null;
   }
 
-  private pickObjectId(e: PointerEvent): string | null {
+  private pickObjectId(e: { clientX: number; clientY: number }): string | null {
     if (!this.showObjects) return null;
     this.updatePointerNdc(e);
     this.raycaster.setFromCamera(this.pointerNdc, this.camera);
@@ -1319,13 +1363,26 @@ export class RackVolScene {
   private handlePointerDown = (e: PointerEvent): void => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
 
-    // Si entra un segundo dedo (pinch-zoom en móvil), liberar el arrastre para OrbitControls
-    if (this.dragState && e.pointerId !== this.dragState.pointerId) {
-      this.dragState = null;
+    // Si entra un segundo dedo (pinch-zoom en móvil), liberar el arrastre activo para OrbitControls
+    const otherRackFinger =
+      this.dragState !== null && e.pointerId !== this.dragState.pointerId;
+    const otherObjectFinger =
+      this.objectDragState !== null && e.pointerId !== this.objectDragState.pointerId;
+    if (otherRackFinger || otherObjectFinger) {
+      if (this.dragState) {
+        this.dragState = null;
+        this.setGuides([]);
+        this.callbacks.onRackDrag?.(null);
+      }
+      if (this.objectDragState) {
+        this.objectDragState = null;
+        this.setGuides([]);
+        this.callbacks.onObjectDrag?.(null);
+      }
       this.controls.enabled = true;
-      this.setGuides([]);
-      this.callbacks.onRackDrag?.(null);
+      this.renderer.domElement.style.cursor = 'default';
       this.syncRacks();
+      this.syncObjects();
       return;
     }
 
@@ -1351,12 +1408,21 @@ export class RackVolScene {
 
     const objectId = this.pickObjectId(e);
     if (objectId) {
-      this.objectPointerDown = {
-        x: e.clientX,
-        y: e.clientY,
-        id: e.pointerId,
+      const obj = this.objects.find((o) => o.id === objectId);
+      if (!obj) return;
+      const hit = this.getFloorIntersection(e);
+      this.objectDragState = {
         objectId,
+        pointerId: e.pointerId,
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        dragging: false,
+        grabOffset: hit ? { x: obj.x - hit.x, z: obj.z - hit.z } : { x: 0, z: 0 },
+        lastValid: { x: obj.x, z: obj.z },
+        blocked: false,
       };
+      this.controls.enabled = false;
+      this.renderer.domElement.style.cursor = 'grabbing';
       return;
     }
 
@@ -1450,14 +1516,88 @@ export class RackVolScene {
       return;
     }
 
-    // Hover sutil solo con mouse
-    if (e.pointerType === 'mouse' && e.target === this.renderer.domElement) {
-      const hovered = this.pickRackId(e);
-      if (hovered !== this.hoveredRackId) {
-        this.hoveredRackId = hovered;
+    if (this.objectDragState && e.pointerId === this.objectDragState.pointerId) {
+      const state = this.objectDragState;
+      const dist = Math.hypot(e.clientX - state.startClientX, e.clientY - state.startClientY);
+      if (!state.dragging && dist >= 6) {
+        state.dragging = true;
+        this.selectedObjectId = state.objectId;
+        this.selectedRackId = null;
+        this.hoveredObjectId = null;
+        this.callbacks.onObjectSelect?.(state.objectId);
         this.syncRacks();
       }
-      if (hovered) {
+
+      if (state.dragging) {
+        const obj = this.objects.find((o) => o.id === state.objectId);
+        const hit = this.getFloorIntersection(e);
+        if (obj && hit) {
+          const desiredX = hit.x + state.grabOffset.x;
+          const desiredZ = hit.z + state.grabOffset.z;
+          const snapping = this.snapEnabled && !e.altKey;
+          const res = resolveObjectDragPosition(
+            obj,
+            desiredX,
+            desiredZ,
+            state.lastValid,
+            this.objects,
+            this.racks,
+            this.room,
+            snapping ? this.snapStepM : 0
+          );
+          let nextX = res.pos.x;
+          let nextZ = res.pos.z;
+          let guides: PlacementGuide[] = [];
+          if (this.showGuides) {
+            const aligned = computeObjectPlacementGuides(
+              { ...obj, x: nextX, z: nextZ },
+              this.objects,
+              this.racks,
+              this.room,
+              0.1,
+              true
+            );
+            nextX = aligned.x;
+            nextZ = aligned.z;
+            guides = aligned.guides;
+          }
+          this.setGuides(this.showGuides ? guides : []);
+          state.lastValid = { x: nextX, z: nextZ };
+          state.blocked = res.blocked;
+
+          const vis = this.objectVisuals.get(obj.id);
+          if (vis) {
+            const baseY = this.structureSummary?.finishedFloorY ?? 0;
+            vis.group.position.set(nextX, baseY + obj.elevation, nextZ);
+            vis.setHighlight({ selected: true, hovered: false, blocked: res.blocked });
+          }
+
+          this.callbacks.onObjectDrag?.({
+            objectId: obj.id,
+            x: nextX,
+            z: nextZ,
+            rotation: obj.rotation,
+            blocked: res.blocked,
+            snapping,
+          });
+        }
+      }
+      return;
+    }
+
+    // Hover sutil solo con mouse
+    if (e.pointerType === 'mouse' && e.target === this.renderer.domElement) {
+      const hoveredRack = this.pickRackId(e);
+      if (hoveredRack !== this.hoveredRackId) {
+        this.hoveredRackId = hoveredRack;
+        this.syncRacks();
+      }
+      const hoveredObject = hoveredRack ? null : this.pickObjectId(e);
+      if (hoveredObject !== this.hoveredObjectId) {
+        this.hoveredObjectId = hoveredObject;
+        this.syncObjects();
+      }
+      if (hoveredRack || hoveredObject) {
         this.renderer.domElement.style.cursor = 'grab';
       } else if (this.pickDoor(e)) {
         this.renderer.domElement.style.cursor = 'pointer';
@@ -1486,15 +1626,26 @@ export class RackVolScene {
       return;
     }
 
-    if (this.objectPointerDown && e.pointerId === this.objectPointerDown.id) {
-      const moved = Math.hypot(
-        e.clientX - this.objectPointerDown.x,
-        e.clientY - this.objectPointerDown.y
-      );
-      const objectId = this.objectPointerDown.objectId;
-      this.objectPointerDown = null;
-      if (moved < 6) {
-        this.callbacks.onObjectClick?.(objectId);
+    if (this.objectDragState && e.pointerId === this.objectDragState.pointerId) {
+      const state = this.objectDragState;
+      this.objectDragState = null;
+      this.controls.enabled = true;
+      this.setGuides([]);
+      this.callbacks.onObjectDrag?.(null);
+      this.renderer.domElement.style.cursor = 'grab';
+
+      if (state.dragging) {
+        // Reflejar de inmediato la posición final antes de que React sincronice el estado.
+        this.objects = this.objects.map((o) =>
+          o.id === state.objectId ? { ...o, x: state.lastValid.x, z: state.lastValid.z } : o
+        );
+        this.callbacks.onObjectMoveEnd?.(state.objectId, state.lastValid.x, state.lastValid.z);
+        this.syncObjects();
+      } else {
+        // Clic corto sobre un objeto -> seleccionarlo (sin abrir modal; doble clic o Enter edita).
+        this.selectedObjectId = state.objectId;
+        this.callbacks.onObjectSelect?.(state.objectId);
+        this.syncObjects();
       }
       return;
     }
@@ -1511,9 +1662,24 @@ export class RackVolScene {
     if (this.bgPointerDown && e.pointerId === this.bgPointerDown.id) {
       const moved = Math.hypot(e.clientX - this.bgPointerDown.x, e.clientY - this.bgPointerDown.y);
       this.bgPointerDown = null;
-      if (moved < 5 && this.selectedRackId !== null) {
-        this.callbacks.onRackSelect(null);
+      if (moved < 5) {
+        if (this.selectedRackId !== null) {
+          this.callbacks.onRackSelect(null);
+        }
+        if (this.selectedObjectId !== null) {
+          this.selectedObjectId = null;
+          this.callbacks.onObjectSelect?.(null);
+          this.syncObjects();
+        }
       }
+    }
+  };
+
+  private handleDoubleClick = (e: MouseEvent): void => {
+    if (e.button !== 0) return;
+    const objectId = this.pickObjectId(e);
+    if (objectId) {
+      this.callbacks.onObjectOpen?.(objectId);
     }
   };
 
@@ -1594,6 +1760,7 @@ export class RackVolScene {
 
     const dom = this.renderer.domElement;
     dom.removeEventListener('pointerdown', this.handlePointerDown);
+    dom.removeEventListener('dblclick', this.handleDoubleClick);
     window.removeEventListener('pointermove', this.handlePointerMove);
     window.removeEventListener('pointerup', this.handlePointerUp);
     window.removeEventListener('pointercancel', this.handlePointerUp);

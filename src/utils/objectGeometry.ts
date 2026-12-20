@@ -5,6 +5,19 @@ import {
   RoomConfig,
   RoomObject,
 } from '../types/rackvol';
+import {
+  clampRectToRoom,
+  computeRectPlacementGuides,
+  doRectsCollide,
+  GuideRect,
+  PlacementGuideResult,
+  Rect2D,
+  Vec2,
+} from './rackLayout';
+
+/** Margen mínimo respecto a las paredes y separación entre huellas (metros). */
+export const OBJECT_WALL_MARGIN = 0.04;
+export const OBJECT_MIN_GAP = 0.04;
 
 /** Rectángulo local de huella relativo al centro del objeto (metros). */
 export interface LocalFootprintRect {
@@ -102,7 +115,7 @@ export function getObjectAabbHalfExtents(
  * dimensiones, elevación, rotación, posición y volumen efectivo (solid/none).
  */
 export function fitObjectToRoom(obj: RoomObject, room: RoomConfig): RoomObject {
-  const margin = 0.04;
+  const margin = OBJECT_WALL_MARGIN;
   const maxW = Math.min(
     ROOM_OBJECT_LIMITS.maxDim,
     Math.max(ROOM_OBJECT_LIMITS.minDim, room.width - margin * 2)
@@ -190,30 +203,346 @@ export function fitObjectsToRoom(
   return { objects: fitted, adjustedCount };
 }
 
-interface PlanRect {
-  x: number;
-  z: number;
-  width: number;
-  depth: number;
-  rotation: number;
+/** Huella 2D en coordenadas de mundo: rectángulo orientado (SAT) o círculo exacto. */
+export type FootprintShape =
+  | { kind: 'rect'; rect: Rect2D }
+  | { kind: 'circle'; x: number; z: number; radius: number };
+
+type FootprintSource = Pick<
+  RoomObject,
+  'x' | 'z' | 'width' | 'depth' | 'rotation' | 'footprint'
+>;
+
+/**
+ * Obtiene la huella real del objeto en el plano XZ:
+ * - `box`: un rectángulo orientado.
+ * - `l-shape`: dos rectángulos orientados (brazos de la L).
+ * - `cylinder`: un círculo exacto de radio min(ancho, largo) / 2.
+ */
+export function getObjectWorldFootprint(obj: FootprintSource): FootprintShape[] {
+  const width = Math.max(0, obj.width);
+  const depth = Math.max(0, obj.depth);
+  if (width <= 0 || depth <= 0) return [];
+
+  if (obj.footprint === 'cylinder') {
+    return [{ kind: 'circle', x: obj.x, z: obj.z, radius: Math.min(width, depth) / 2 }];
+  }
+
+  const rad = (obj.rotation * Math.PI) / 180;
+  const c = Math.cos(rad);
+  const s = Math.sin(rad);
+  const rects = getObjectFootprintRects({
+    width,
+    depth,
+    footprint: obj.footprint === 'l-shape' ? 'l-shape' : 'box',
+  });
+  return rects.map((rect) => ({
+    kind: 'rect' as const,
+    rect: {
+      x: obj.x + rect.cx * c + rect.cz * s,
+      z: obj.z - rect.cx * s + rect.cz * c,
+      width: rect.width,
+      depth: rect.depth,
+      rotation: obj.rotation,
+    },
+  }));
 }
 
-function planRectsOverlap(a: PlanRect, b: PlanRect, gap: number): boolean {
-  const ha = getObjectAabbHalfExtents(a);
-  const hb = getObjectAabbHalfExtents(b);
-  const pad = Math.max(0, gap) * 0.5;
+export function getRackWorldFootprint(rack: Pick<RackItem, 'x' | 'z' | 'width' | 'depth' | 'rotation'>): Rect2D {
+  return { x: rack.x, z: rack.z, width: rack.width, depth: rack.depth, rotation: rack.rotation };
+}
+
+function circleVsRectCollide(
+  circle: { x: number; z: number; radius: number },
+  rect: Rect2D,
+  gap: number
+): boolean {
+  const eps = 1e-5;
+  const radius = Math.max(0, circle.radius) + Math.max(0, gap) * 0.5;
+  const hw = Math.max(0, rect.width) * 0.5 + Math.max(0, gap) * 0.5;
+  const hd = Math.max(0, rect.depth) * 0.5 + Math.max(0, gap) * 0.5;
+  if (radius <= 0 || hw <= 0 || hd <= 0) return false;
+  const rad = (rect.rotation * Math.PI) / 180;
+  const c = Math.cos(rad);
+  const s = Math.sin(rad);
+  const dx = circle.x - rect.x;
+  const dz = circle.z - rect.z;
+  // Proyección del centro sobre los ejes locales del rectángulo (convención Three.js).
+  const lx = dx * c - dz * s;
+  const lz = dx * s + dz * c;
+  const qx = Math.max(-hw, Math.min(hw, lx));
+  const qz = Math.max(-hd, Math.min(hd, lz));
+  const ddx = lx - qx;
+  const ddz = lz - qz;
+  return ddx * ddx + ddz * ddz < radius * radius - eps;
+}
+
+/** Colisión entre dos huellas (rect SAT, círculo-rect y círculo-círculo) con separación `gap`. */
+export function doFootprintShapesCollide(
+  a: FootprintShape,
+  b: FootprintShape,
+  gap = 0
+): boolean {
+  const eps = 1e-5;
+  const halfGap = Math.max(0, gap) * 0.5;
+  if (a.kind === 'rect' && b.kind === 'rect') {
+    return doRectsCollide(a.rect, b.rect, gap);
+  }
+  if (a.kind === 'circle' && b.kind === 'rect') {
+    return circleVsRectCollide(a, b.rect, gap);
+  }
+  if (a.kind === 'rect' && b.kind === 'circle') {
+    return circleVsRectCollide(b, a.rect, gap);
+  }
+  if (a.kind === 'circle' && b.kind === 'circle') {
+    const dist = Math.hypot(a.x - b.x, a.z - b.z);
+    return dist < a.radius + b.radius + halfGap * 2 - eps;
+  }
+  return false;
+}
+
+function verticalRange(obj: { elevation?: number; height?: number }): { bottom: number; top: number } {
+  const bottom = Number.isFinite(obj.elevation) ? Math.max(0, obj.elevation as number) : 0;
+  const height = Number.isFinite(obj.height) ? Math.max(0, obj.height as number) : 1e6;
+  return { bottom, top: bottom + height };
+}
+
+function verticalRangesOverlap(
+  a: { bottom: number; top: number },
+  b: { bottom: number; top: number }
+): boolean {
+  return a.bottom < b.top - 1e-5 && b.bottom < a.top - 1e-5;
+}
+
+/** ¿La huella del objeto candidato colisiona con otro objeto (misma franja vertical)? */
+export function objectCollidesWithObjects(
+  candidate: RoomObject,
+  objects: RoomObject[],
+  gap = OBJECT_MIN_GAP
+): boolean {
+  const candShapes = getObjectWorldFootprint(candidate);
+  if (candShapes.length === 0) return false;
+  const candRange = verticalRange(candidate);
+  for (const other of objects) {
+    if (other.id === candidate.id) continue;
+    const otherRange = verticalRange(other);
+    if (!verticalRangesOverlap(candRange, otherRange)) continue;
+    const otherShapes = getObjectWorldFootprint(other);
+    for (const a of candShapes) {
+      for (const b of otherShapes) {
+        if (doFootprintShapesCollide(a, b, gap)) return true;
+      }
+    }
+  }
+  return false;
+}
+
+/** ¿La huella del objeto candidato colisiona con algún rack (misma franja vertical)? */
+export function objectCollidesWithRacks(
+  candidate: RoomObject,
+  racks: RackItem[],
+  gap = OBJECT_MIN_GAP
+): boolean {
+  const candShapes = getObjectWorldFootprint(candidate);
+  if (candShapes.length === 0) return false;
+  const candRange = verticalRange(candidate);
+  for (const rack of racks) {
+    const rackRange = verticalRange(rack);
+    if (!verticalRangesOverlap(candRange, rackRange)) continue;
+    const rackRect = getRackWorldFootprint(rack);
+    for (const shape of candShapes) {
+      if (doFootprintShapesCollide(shape, { kind: 'rect', rect: rackRect }, gap)) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Validez completa de una posición para un objeto: dentro del recinto y sin
+ * colisionar con racks ni con otros objetos (SAT + huellas L/círculo + altura).
+ */
+export function isObjectPlacementValid(
+  candidate: RoomObject,
+  objects: RoomObject[],
+  racks: RackItem[],
+  room: RoomConfig,
+  gap = OBJECT_MIN_GAP,
+  margin = OBJECT_WALL_MARGIN
+): boolean {
+  const half = getObjectAabbHalfExtents(candidate);
+  if (
+    half.x * 2 > room.width - margin * 2 + 1e-5 ||
+    half.z * 2 > room.length - margin * 2 + 1e-5
+  ) {
+    return false;
+  }
+  if (
+    candidate.x - half.x < margin - 1e-5 ||
+    candidate.x + half.x > room.width - margin + 1e-5 ||
+    candidate.z - half.z < margin - 1e-5 ||
+    candidate.z + half.z > room.length - margin + 1e-5
+  ) {
+    return false;
+  }
   return (
-    Math.abs(a.x - b.x) < ha.x + hb.x + pad * 2 - 1e-5 &&
-    Math.abs(a.z - b.z) < ha.z + hb.z + pad * 2 - 1e-5
+    !objectCollidesWithObjects(candidate, objects, gap) &&
+    !objectCollidesWithRacks(candidate, racks, gap)
   );
 }
 
 /**
- * Busca un hueco libre para un objeto nuevo evitando solapar objetos y racks.
+ * Busca la posición válida más cercana para un objeto editado o rotado.
+ * Primero prueba en el sitio; si colisiona, explora en espiral alrededor.
+ * Devuelve `null` si no hay ningún hueco válido.
+ */
+export function findNearestValidObjectPlacement(
+  candidate: RoomObject,
+  objects: RoomObject[],
+  racks: RackItem[],
+  room: RoomConfig,
+  gap = OBJECT_MIN_GAP
+): { object: RoomObject; nudged: boolean } | null {
+  const fitted = fitObjectToRoom(candidate, room);
+  const movedByFit = Math.hypot(fitted.x - candidate.x, fitted.z - candidate.z) > 0.005;
+  if (isObjectPlacementValid(fitted, objects, racks, room, gap)) {
+    return { object: fitted, nudged: movedByFit };
+  }
+
+  const maxRadius = Math.max(room.width, room.length);
+  for (let r = 0.06; r <= maxRadius; r += 0.06) {
+    const steps = Math.max(12, Math.ceil((2 * Math.PI * r) / 0.12));
+    for (let i = 0; i < steps; i++) {
+      const angle = (i / steps) * Math.PI * 2;
+      const tx = fitted.x + Math.cos(angle) * r;
+      const tz = fitted.z + Math.sin(angle) * r;
+      const test: RoomObject = {
+        ...fitted,
+        x: Math.round(tx * 100) / 100,
+        z: Math.round(tz * 100) / 100,
+      };
+      if (isObjectPlacementValid(test, objects, racks, room, gap)) {
+        return { object: test, nudged: true };
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Resuelve el arrastre (o nudge) de un objeto manteniendo siempre una posición
+ * válida: snap opcional, límites de sala, colisiones exactas y deslizamiento por
+ * el eje libre cuando choca con un rack u otro objeto.
+ */
+export function resolveObjectDragPosition(
+  object: RoomObject,
+  desiredX: number,
+  desiredZ: number,
+  lastValid: Vec2,
+  allObjects: RoomObject[],
+  racks: RackItem[],
+  room: RoomConfig,
+  snap = 0.05
+): { pos: Vec2; blocked: boolean } {
+  const snappedX = snap > 0 ? Math.round(desiredX / snap) * snap : desiredX;
+  const snappedZ = snap > 0 ? Math.round(desiredZ / snap) * snap : desiredZ;
+  const clamped = clampRectToRoom(
+    { ...object, x: snappedX, z: snappedZ },
+    room,
+    OBJECT_WALL_MARGIN
+  );
+  const isValid = (x: number, z: number) =>
+    isObjectPlacementValid({ ...object, x, z }, allObjects, racks, room);
+
+  if (isValid(clamped.x, clamped.z)) {
+    return { pos: { x: Math.round(clamped.x * 100) / 100, z: Math.round(clamped.z * 100) / 100 }, blocked: false };
+  }
+
+  // Deslizamiento independiente en X y en Z
+  const tryX = clampRectToRoom({ ...object, x: clamped.x, z: lastValid.z }, room, OBJECT_WALL_MARGIN);
+  const okX = isValid(tryX.x, tryX.z);
+  const tryZ = clampRectToRoom({ ...object, x: lastValid.x, z: clamped.z }, room, OBJECT_WALL_MARGIN);
+  const okZ = isValid(tryZ.x, tryZ.z);
+  if (okX && okZ) {
+    const dx = Math.abs(tryX.x - lastValid.x);
+    const dz = Math.abs(tryZ.z - lastValid.z);
+    const pick = dx >= dz ? tryX : tryZ;
+    return { pos: { x: Math.round(pick.x * 100) / 100, z: Math.round(pick.z * 100) / 100 }, blocked: true };
+  }
+  if (okX) {
+    return { pos: { x: Math.round(tryX.x * 100) / 100, z: Math.round(tryX.z * 100) / 100 }, blocked: true };
+  }
+  if (okZ) {
+    return { pos: { x: Math.round(tryZ.x * 100) / 100, z: Math.round(tryZ.z * 100) / 100 }, blocked: true };
+  }
+
+  // Acercamiento binario al borde del obstáculo sin penetrarlo
+  let best = lastValid;
+  let lo = 0;
+  let hi = 1;
+  for (let i = 0; i < 6; i++) {
+    const mid = (lo + hi) * 0.5;
+    const mx = lastValid.x + (clamped.x - lastValid.x) * mid;
+    const mz = lastValid.z + (clamped.z - lastValid.z) * mid;
+    if (isValid(mx, mz)) {
+      best = { x: mx, z: mz };
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+  return { pos: { x: Math.round(best.x * 100) / 100, z: Math.round(best.z * 100) / 100 }, blocked: true };
+}
+
+/**
+ * Guías de alineación para un objeto: centro de sala, paredes y bordes de otros
+ * objetos/racks. El imán solo se aplica si la posición resultante sigue siendo válida.
+ */
+export function computeObjectPlacementGuides(
+  candidate: RoomObject,
+  objects: RoomObject[],
+  racks: RackItem[],
+  room: RoomConfig,
+  tolerance = 0.1,
+  magnet = true
+): PlacementGuideResult {
+  const others: GuideRect[] = [];
+  for (const o of objects) {
+    if (o.id === candidate.id) continue;
+    const h = getObjectAabbHalfExtents(o);
+    others.push({ id: `object:${o.id}`, x: o.x, z: o.z, width: h.x * 2, depth: h.z * 2, rotation: 0 });
+  }
+  for (const r of racks) {
+    const h = getObjectAabbHalfExtents(r);
+    others.push({ id: `rack:${r.id}`, x: r.x, z: r.z, width: h.x * 2, depth: h.z * 2, rotation: 0 });
+  }
+  return computeRectPlacementGuides(
+    {
+      id: `object:${candidate.id}`,
+      x: candidate.x,
+      z: candidate.z,
+      width: candidate.width,
+      depth: candidate.depth,
+      rotation: candidate.rotation,
+    },
+    others,
+    room,
+    tolerance,
+    magnet,
+    (rect) =>
+      isObjectPlacementValid({ ...candidate, x: rect.x, z: rect.z }, objects, racks, room)
+  );
+}
+
+type FreeSpotCandidate = Pick<RoomObject, 'width' | 'depth' | 'rotation'> &
+  Partial<Pick<RoomObject, 'height' | 'elevation' | 'footprint'>>;
+
+/**
+ * Busca un hueco libre para un objeto nuevo evitando solapar objetos y racks
+ * (huellas exactas L/círculo/rect y franja vertical).
  * Si el recinto está saturado devuelve el centro ajustado con `free: false`.
  */
 export function findFreeObjectSpot(
-  candidate: Pick<RoomObject, 'width' | 'depth' | 'rotation'>,
+  candidate: FreeSpotCandidate,
   existingObjects: RoomObject[],
   racks: RackItem[],
   room: RoomConfig,
@@ -221,30 +550,40 @@ export function findFreeObjectSpot(
 ): { x: number; z: number; rotation: number; free: boolean } {
   const rotation = (((candidate.rotation % 360) + 360) % 360) || 0;
   const margin = 0.16;
+  const height = candidate.height ?? 1e6;
+  const elevation = candidate.elevation ?? 0;
+  const footprint = candidate.footprint ?? 'box';
   const half = getObjectAabbHalfExtents({ ...candidate, rotation });
   const minX = margin + half.x;
   const maxX = room.width - margin - half.x;
   const minZ = margin + half.z;
   const maxZ = room.length - margin - half.z;
+  const makeCandidate = (x: number, z: number): RoomObject => ({
+    id: '__free_object_spot__',
+    presetId: 'custom',
+    label: 'Objeto',
+    category: 'oficina',
+    width: candidate.width,
+    depth: candidate.depth,
+    height,
+    x,
+    z,
+    rotation,
+    elevation,
+    footprint,
+    volumeMode: 'preset',
+    volumeM3: 0,
+  });
+
   if (minX <= maxX + 1e-4 && minZ <= maxZ + 1e-4) {
     const step = 0.2;
     for (let z = minZ; z <= maxZ + 1e-4; z += step) {
       const cz = Math.min(z, maxZ);
       for (let x = minX; x <= maxX + 1e-4; x += step) {
         const cx = Math.min(x, maxX);
-        const rect: PlanRect = {
-          x: cx,
-          z: cz,
-          width: candidate.width,
-          depth: candidate.depth,
-          rotation,
-        };
-        const hitsObject = existingObjects.some((o) =>
-          planRectsOverlap(rect, o, gap)
-        );
-        if (hitsObject) continue;
-        const hitsRack = racks.some((r) => planRectsOverlap(rect, r, gap));
-        if (hitsRack) continue;
+        const probe = makeCandidate(cx, cz);
+        if (objectCollidesWithObjects(probe, existingObjects, gap)) continue;
+        if (objectCollidesWithRacks(probe, racks, gap)) continue;
         return {
           x: Math.round(cx * 100) / 100,
           z: Math.round(cz * 100) / 100,
@@ -256,20 +595,10 @@ export function findFreeObjectSpot(
   }
   const fitted = fitObjectToRoom(
     {
-      id: 'candidate',
-      presetId: 'custom',
-      label: 'Objeto',
-      category: 'oficina',
-      width: candidate.width,
-      depth: candidate.depth,
-      height: 0.5,
-      x: room.width / 2,
-      z: room.length / 2,
-      rotation,
-      elevation: 0,
-      footprint: 'box',
-      volumeMode: 'preset',
-      volumeM3: 0,
+      ...makeCandidate(room.width / 2, room.length / 2),
+      height: candidate.height ?? 0.5,
+      elevation,
+      footprint,
     },
     room
   );

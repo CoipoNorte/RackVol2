@@ -27,9 +27,13 @@
 - [x] Ajuste de objetos al cambiar el tamaño del recinto (`fitObjectToRoom`/`fitObjectsToRoom` en alta, edición, cambio de sala, escenarios e importación) y filas de volumen de mobiliario en la ficha (`SummaryModal`).
 - [x] Pruebas puras de ajuste, hueco libre y `showObjects` en `tests/logic.test.ts`; documentación actualizada.
 
-### Entrega 3 — Edición 3D avanzada (pendiente)
-- [ ] Selección, arrastre con snap/guías/HUD, colisión SAT + huellas L/círculo, nudge con flechas/`Shift`, rotación `R`, duplicar y deshacer/rehacer global.
-- [ ] Utilidades de colisión/giro en `objectGeometry.ts`/`rackLayout.ts` y pruebas correspondientes.
+### Entrega 3 — Edición 3D avanzada (completada)
+- [x] Selección en 3D (clic selecciona, doble clic/`Enter` edita), arrastre con snap, guías de alineación (`computeObjectPlacementGuides`) y HUD de coordenadas/rotación; barra flotante del objeto (rotar ±90°, editar, duplicar, deseleccionar).
+- [x] Colisión exacta en `objectGeometry.ts`: huellas mundiales `box`/`l-shape`/`cylinder` (`getObjectWorldFootprint`), SAT rect-rect, rect-círculo y círculo-círculo con margen (`doFootprintShapesCollide`) y franja vertical `elevation`/`height` para permitir equipos apoyados sobre escritorios.
+- [x] `isObjectPlacementValid`, `findNearestValidObjectPlacement` (reubica al rotar/editar si hay colisión), `resolveObjectDragPosition` (snap, límites, deslizamiento por eje libre y acercamiento binario sin penetrar) y `findFreeObjectSpot` con huellas exactas.
+- [x] Nudge con flechas/`Shift`, rotación `R`/`Shift+R`, duplicar `D`, `Tab`/`Shift+Tab` sobre objetos seleccionados; `objects` incluido en `contentChanged()` del historial global para deshacer/rehacer.
+- [x] Resaltado de selección/hover/colisión en `roomObjects.ts` (`setHighlight` y marco de aristas), callbacks `onObjectSelect`/`onObjectMoveEnd`/`onObjectOpen`/`onObjectDrag` en `RackVolScene`/`Viewport3D`.
+- [x] Pruebas puras de Entrega 3 en `tests/logic.test.ts` (SAT con rotación, L, círculo, solapamiento vertical, arrastre con snap/bloqueo, giro con reubicación y guías) y documentación actualizada.
 
 ### Entrega 4 — Terrarios listos (pendiente)
 - [ ] `src/data/roomTemplates.ts` con Sala de servidores, Oficina, Laboratorio, Biblioteca/archivo, Bodega de evidencia y Sala vacía.

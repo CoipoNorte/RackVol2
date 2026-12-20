@@ -65,8 +65,11 @@ import { computeFanTestResults } from './utils/physics';
 import { adjustOpeningsToDoor } from './utils/roomFeatures';
 import {
   findFreeObjectSpot,
+  findNearestValidObjectPlacement,
   fitObjectToRoom,
   fitObjectsToRoom,
+  isObjectPlacementValid,
+  resolveObjectDragPosition,
 } from './utils/objectGeometry';
 import {
   arrangeRacks,
@@ -125,6 +128,7 @@ export function App() {
   const [currentProjectId, setCurrentProjectId] = useState('default');
 
   const [selectedRackId, setSelectedRackId] = useState<string | null>(null);
+  const [selectedObjectId, setSelectedObjectId] = useState<string | null>(null);
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
   const [gasStatus, setGasStatus] = useState<GasSimStatus>(IDLE_GAS);
   const [airflowMode, setAirflowMode] = useState<AirflowMode>('idle');
@@ -248,6 +252,21 @@ export function App() {
     [workspace.racks, selectedRackId]
   );
 
+  const selectedObject = useMemo(
+    () => workspace.objects.find((o) => o.id === selectedObjectId) ?? null,
+    [workspace.objects, selectedObjectId]
+  );
+
+  const handleSelectRack = useCallback((rackId: string | null) => {
+    setSelectedRackId(rackId);
+    if (rackId) setSelectedObjectId(null);
+  }, []);
+
+  const handleSelectObject = useCallback((objectId: string | null) => {
+    setSelectedObjectId(objectId);
+    if (objectId) setSelectedRackId(null);
+  }, []);
+
   const editingRack = useMemo(() => {
     if (activeModal?.type !== 'editRack') return null;
     return workspace.racks.find((r) => r.id === activeModal.rackId) ?? null;
@@ -329,6 +348,7 @@ export function App() {
     fresh.preferences.theme = latestWorkspaceRef.current.preferences.theme;
     setWorkspace(fresh);
     setSelectedRackId(null);
+    setSelectedObjectId(null);
     setAirflowMode('idle');
     viewportRef.current?.stopGas();
     setGasStatus(IDLE_GAS);
@@ -458,6 +478,7 @@ export function App() {
         nextRackNumber: num + 1,
       });
       setSelectedRackId(id);
+      setSelectedObjectId(null);
       const originNote = prev.racks.length === 0 ? 'estándar' : 'heredado';
       showToast(
         `${label} agregado (${fmtNum(dims.width)}×${fmtNum(dims.depth)}×${fmtNum(dims.height)} m · ${originNote})`,
@@ -504,6 +525,28 @@ export function App() {
       racks: prev.racks.map((r) => (r.id === rackId ? { ...r, x, z } : r)),
     }));
   }, []);
+
+  const handleObjectMoveEnd = useCallback(
+    (objectId: string, x: number, z: number) => {
+      const prev = latestWorkspaceRef.current;
+      const target = prev.objects.find((o) => o.id === objectId);
+      if (!target) return;
+      if (Math.abs(target.x - x) < 1e-4 && Math.abs(target.z - z) < 1e-4) return;
+      const candidate = fitObjectToRoom({ ...target, x, z }, prev.room);
+      if (!isObjectPlacementValid(candidate, prev.objects, prev.racks, prev.room)) {
+        showToast(
+          `${target.label}: movimiento rechazado por colisión o límite del recinto.`,
+          'warning'
+        );
+        return;
+      }
+      setWorkspace({
+        ...prev,
+        objects: prev.objects.map((o) => (o.id === objectId ? candidate : o)),
+      });
+    },
+    [showToast]
+  );
 
   const handleRotateRack = useCallback(
     (rackId: string, deltaDeg: number) => {
@@ -634,6 +677,8 @@ export function App() {
         ...prev,
         objects: [...prev.objects, newObject],
       });
+      setSelectedObjectId(newObject.id);
+      setSelectedRackId(null);
       showToast(
         `${newObject.label} agregado (${fmtNum(newObject.width)}×${fmtNum(newObject.depth)}×${fmtNum(newObject.height)} m · ${fmtNum(preset.displacedVolumeM3, 2)} m³)`,
         'success'
@@ -645,12 +690,29 @@ export function App() {
   const handleSaveObject = useCallback(
     (updated: RoomObject): { ok: boolean; error?: string } => {
       const prev = latestWorkspaceRef.current;
-      const fitted = fitObjectToRoom(updated, prev.room);
+      const placed = findNearestValidObjectPlacement(
+        updated,
+        prev.objects,
+        prev.racks,
+        prev.room
+      );
+      if (!placed) {
+        return {
+          ok: false,
+          error:
+            'El objeto no cabe en el recinto sin colisionar con racks u otros objetos (huella real L/círculo/rect). Reduce sus medidas, cambia su posición o amplía la sala.',
+        };
+      }
       setWorkspace({
         ...prev,
-        objects: prev.objects.map((o) => (o.id === updated.id ? fitted : o)),
+        objects: prev.objects.map((o) => (o.id === updated.id ? placed.object : o)),
       });
-      showToast(`${fitted.label} actualizado.`, 'success');
+      showToast(
+        placed.nudged
+          ? `${placed.object.label} actualizado (posición ajustada para evitar colisión).`
+          : `${placed.object.label} actualizado.`,
+        'success'
+      );
       return { ok: true };
     },
     [showToast]
@@ -661,19 +723,35 @@ export function App() {
       const prev = latestWorkspaceRef.current;
       const target = prev.objects.find((o) => o.id === objectId);
       if (!target) return;
-      const candidate = fitObjectToRoom(
-        {
-          ...target,
-          rotation: normalizeAngle(target.rotation + deltaDeg),
-        },
+      const candidate: RoomObject = {
+        ...target,
+        rotation: normalizeAngle(target.rotation + deltaDeg),
+      };
+      const placed = findNearestValidObjectPlacement(
+        candidate,
+        prev.objects,
+        prev.racks,
         prev.room
       );
+      if (!placed) {
+        showToast(
+          `No hay espacio suficiente para rotar ${target.label} sin colisionar.`,
+          'warning'
+        );
+        return;
+      }
       setWorkspace({
         ...prev,
-        objects: prev.objects.map((o) => (o.id === objectId ? candidate : o)),
+        objects: prev.objects.map((o) => (o.id === objectId ? placed.object : o)),
       });
+      if (placed.nudged) {
+        showToast(
+          `${target.label} rotado a ${Math.round(placed.object.rotation)}° (posición ajustada sin colisión).`,
+          'info'
+        );
+      }
     },
-    []
+    [showToast]
   );
 
   const handleDuplicateObject = useCallback(
@@ -712,6 +790,8 @@ export function App() {
         ...prev,
         objects: [...prev.objects, copy],
       });
+      setSelectedObjectId(copy.id);
+      setSelectedRackId(null);
       showToast(`${copy.label} agregado.`, 'success');
     },
     [showToast]
@@ -727,12 +807,14 @@ export function App() {
           objects: prev.objects.filter((o) => o.id !== objectId),
         };
       });
+      setSelectedObjectId((cur) => (cur === objectId ? null : cur));
     },
     [showToast]
   );
 
   const handleClearAllObjects = useCallback(() => {
     setWorkspace((prev) => ({ ...prev, objects: [] }));
+    setSelectedObjectId(null);
     showToast('Todo el mobiliario y los equipos fueron eliminados.', 'info');
   }, [showToast]);
 
@@ -766,6 +848,7 @@ export function App() {
       const next = sanitizeWorkspace(raw);
       setWorkspace(next);
       setSelectedRackId(null);
+      setSelectedObjectId(null);
       setAirflowMode('idle');
       viewportRef.current?.stopGas();
       setGasStatus(IDLE_GAS);
@@ -778,6 +861,7 @@ export function App() {
     if (!canUndo) return;
     undo();
     setSelectedRackId(null);
+    setSelectedObjectId(null);
     setAirflowMode('idle');
     viewportRef.current?.stopGas();
     setGasStatus(IDLE_GAS);
@@ -788,6 +872,7 @@ export function App() {
     if (!canRedo) return;
     redo();
     setSelectedRackId(null);
+    setSelectedObjectId(null);
     setAirflowMode('idle');
     viewportRef.current?.stopGas();
     setGasStatus(IDLE_GAS);
@@ -803,6 +888,7 @@ export function App() {
 
   const resetSimulationState = () => {
     setSelectedRackId(null);
+    setSelectedObjectId(null);
     setAirflowMode('idle');
     viewportRef.current?.stopGas();
     setGasStatus(IDLE_GAS);
@@ -997,6 +1083,44 @@ export function App() {
     [showToast]
   );
 
+  const handleNudgeObject = useCallback(
+    (objectId: string, dirX: number, dirZ: number, large: boolean) => {
+      const prev = latestWorkspaceRef.current;
+      const target = prev.objects.find((o) => o.id === objectId);
+      if (!target) return;
+      const placement = prev.preferences.placement;
+      const step = large ? 0.25 : placement.snapStepM;
+      const desiredX = target.x + dirX * step;
+      const desiredZ = target.z + dirZ * step;
+      const res = resolveObjectDragPosition(
+        target,
+        desiredX,
+        desiredZ,
+        { x: target.x, z: target.z },
+        prev.objects,
+        prev.racks,
+        prev.room,
+        0
+      );
+      const moved =
+        Math.abs(res.pos.x - target.x) > 1e-4 || Math.abs(res.pos.z - target.z) > 1e-4;
+      if (!moved || res.blocked) {
+        showToast(
+          `${target.label}: movimiento bloqueado por colisión (huella real) o límite del recinto.`,
+          'warning'
+        );
+        return;
+      }
+      setWorkspace({
+        ...prev,
+        objects: prev.objects.map((o) =>
+          o.id === objectId ? { ...o, x: res.pos.x, z: res.pos.z } : o
+        ),
+      });
+    },
+    [showToast]
+  );
+
   const handleToggleAnnotationsShortcut = useCallback(() => {
     const cur = latestWorkspaceRef.current;
     handleChangePreferences({
@@ -1012,19 +1136,29 @@ export function App() {
     bindings: workspace.preferences.keyboard.bindings,
     disabledGroups: workspace.preferences.keyboard.disabledGroups,
     selectedRackId,
+    selectedObjectId,
     rackIds: workspace.racks.map((rack) => rack.id),
+    objectIds: workspace.objects.map((obj) => obj.id),
     onRotate: (deltaDeg) => {
       if (selectedRackId) handleRotateRack(selectedRackId, deltaDeg);
+      else if (selectedObjectId) handleRotateObject(selectedObjectId, deltaDeg);
     },
-    onSelectRack: (rackId) => setSelectedRackId(rackId),
+    onSelectRack: handleSelectRack,
+    onSelectObject: handleSelectObject,
     onEditSelected: () => {
-      if (selectedRackId) setActiveModal({ type: 'editRack', rackId: selectedRackId });
+      if (selectedRackId) {
+        setActiveModal({ type: 'editRack', rackId: selectedRackId });
+      } else if (selectedObjectId) {
+        setActiveModal({ type: 'editObject', objectId: selectedObjectId });
+      }
     },
     onDuplicateSelected: () => {
       if (selectedRackId) handleDuplicateRack(selectedRackId);
+      else if (selectedObjectId) handleDuplicateObject(selectedObjectId);
     },
     onNudge: (dx, dz, large) => {
       if (selectedRackId) handleNudgeRack(selectedRackId, dx, dz, large);
+      else if (selectedObjectId) handleNudgeObject(selectedObjectId, dx, dz, large);
     },
     onCenterView: () => viewportRef.current?.centerView(),
     onView: (preset) => viewportRef.current?.setCamera(preset),
@@ -1094,6 +1228,7 @@ export function App() {
         racks={workspace.racks}
         objects={workspace.objects}
         selectedRack={selectedRack}
+        selectedObject={selectedObject}
         tallestRack={metrics.tallestRack}
         tallestTiedCount={metrics.tallestTiedCount}
         gasAgent={workspace.gasAgent}
@@ -1118,10 +1253,10 @@ export function App() {
         onOpenSimulator={() => setActiveModal({ type: 'simulator', tab: 'fantest' })}
         onOpenHelp={handleOpenHelp}
         onRackClick={(rackId) => {
-          setSelectedRackId(rackId);
+          handleSelectRack(rackId);
           setActiveModal({ type: 'editRack', rackId });
         }}
-        onRackSelect={setSelectedRackId}
+        onRackSelect={handleSelectRack}
         onRackMoveEnd={handleRackMoveEnd}
         onRotateSelected={(delta) => {
           if (selectedRackId) handleRotateRack(selectedRackId, delta);
@@ -1133,7 +1268,21 @@ export function App() {
           if (selectedRackId) handleDuplicateRack(selectedRackId);
         }}
         onDoorClick={() => setActiveModal({ type: 'door' })}
-        onObjectClick={(objectId) => setActiveModal({ type: 'editObject', objectId })}
+        onObjectSelect={handleSelectObject}
+        onObjectMoveEnd={handleObjectMoveEnd}
+        onObjectOpen={(objectId) => {
+          handleSelectObject(objectId);
+          setActiveModal({ type: 'editObject', objectId });
+        }}
+        onRotateSelectedObject={(delta) => {
+          if (selectedObjectId) handleRotateObject(selectedObjectId, delta);
+        }}
+        onEditSelectedObject={() => {
+          if (selectedObjectId) setActiveModal({ type: 'editObject', objectId: selectedObjectId });
+        }}
+        onDuplicateSelectedObject={() => {
+          if (selectedObjectId) handleDuplicateObject(selectedObjectId);
+        }}
         onGasStatus={setGasStatus}
       />
 
@@ -1224,7 +1373,7 @@ export function App() {
         onClose={() => setActiveModal(null)}
         onAddRack={(dims) => handleAddRack(dims)}
         onEditRack={(rackId) => {
-          setSelectedRackId(rackId);
+          handleSelectRack(rackId);
           setActiveModal({ type: 'editRack', rackId });
         }}
         onRotateRack={handleRotateRack}
@@ -1232,7 +1381,10 @@ export function App() {
         onDeleteRack={handleDeleteRack}
         onClearAllRacks={handleClearAllRacks}
         onAddObject={handleAddObject}
-        onEditObject={(objectId) => setActiveModal({ type: 'editObject', objectId })}
+        onEditObject={(objectId) => {
+          handleSelectObject(objectId);
+          setActiveModal({ type: 'editObject', objectId });
+        }}
         onRotateObject={handleRotateObject}
         onDuplicateObject={handleDuplicateObject}
         onDeleteObject={handleDeleteObject}

@@ -15,7 +15,12 @@ import {
   Wind,
   X,
 } from 'lucide-react';
-import { CameraPreset, RackVolScene, RackDragInfo } from '../scene/RackVolScene';
+import {
+  CameraPreset,
+  RackVolScene,
+  RackDragInfo,
+  ObjectDragInfo,
+} from '../scene/RackVolScene';
 import {
   AirflowMode,
   AppPreferences,
@@ -47,6 +52,7 @@ interface Viewport3DProps {
   racks: RackItem[];
   objects: RoomObject[];
   selectedRack: RackItem | null;
+  selectedObject: RoomObject | null;
   tallestRack: RackItem | null;
   tallestTiedCount: number;
   gasAgent: GasAgent;
@@ -72,7 +78,12 @@ interface Viewport3DProps {
   onEditSelected: () => void;
   onDuplicateSelected: () => void;
   onDoorClick: () => void;
-  onObjectClick?: (objectId: string) => void;
+  onObjectSelect: (objectId: string | null) => void;
+  onObjectMoveEnd: (objectId: string, x: number, z: number) => void;
+  onObjectOpen: (objectId: string) => void;
+  onRotateSelectedObject: (deltaDeg: number) => void;
+  onEditSelectedObject: () => void;
+  onDuplicateSelectedObject: () => void;
   onGasStatus: (status: GasSimStatus) => void;
 }
 
@@ -84,6 +95,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
       racks,
       objects,
       selectedRack,
+      selectedObject,
       tallestRack,
       tallestTiedCount,
       gasAgent,
@@ -109,7 +121,12 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
       onEditSelected,
       onDuplicateSelected,
       onDoorClick,
-      onObjectClick,
+      onObjectSelect,
+      onObjectMoveEnd,
+      onObjectOpen,
+      onRotateSelectedObject,
+      onEditSelectedObject,
+      onDuplicateSelectedObject,
       onGasStatus,
     },
     ref
@@ -118,13 +135,19 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
     const sceneRef = useRef<RackVolScene | null>(null);
     const [activeView, setActiveView] = useState<CameraPreset>('iso');
     const [dragInfo, setDragInfo] = useState<RackDragInfo | null>(null);
+    const [objectDragInfo, setObjectDragInfo] = useState<ObjectDragInfo | null>(null);
 
     const cbRef = useRef({
       onRackClick,
       onRackSelect,
       onRackMoveEnd,
       onDoorClick,
-      onObjectClick,
+      onObjectSelect,
+      onObjectMoveEnd,
+      onObjectOpen,
+      onRotateSelectedObject,
+      onEditSelectedObject,
+      onDuplicateSelectedObject,
       onGasStatus,
     });
     cbRef.current = {
@@ -132,7 +155,12 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
       onRackSelect,
       onRackMoveEnd,
       onDoorClick,
-      onObjectClick,
+      onObjectSelect,
+      onObjectMoveEnd,
+      onObjectOpen,
+      onRotateSelectedObject,
+      onEditSelectedObject,
+      onDuplicateSelectedObject,
       onGasStatus,
     };
 
@@ -145,7 +173,10 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
         onRackMoveEnd: (id, x, z) => cbRef.current.onRackMoveEnd(id, x, z),
         onRackDrag: (info) => setDragInfo(info),
         onDoorClick: () => cbRef.current.onDoorClick(),
-        onObjectClick: (id) => cbRef.current.onObjectClick?.(id),
+        onObjectSelect: (id) => cbRef.current.onObjectSelect(id),
+        onObjectMoveEnd: (id, x, z) => cbRef.current.onObjectMoveEnd(id, x, z),
+        onObjectOpen: (id) => cbRef.current.onObjectOpen(id),
+        onObjectDrag: (info) => setObjectDragInfo(info),
         onGasStatus: (s) => cbRef.current.onGasStatus(s),
       });
       sceneRef.current = scene;
@@ -165,9 +196,20 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
         tallestRack,
         tallestTiedCount,
         features,
-        objects
+        objects,
+        selectedObject?.id ?? null
       );
-    }, [room, door, racks, objects, selectedRack?.id, tallestRack, tallestTiedCount, features]);
+    }, [
+      room,
+      door,
+      racks,
+      objects,
+      selectedRack?.id,
+      selectedObject?.id,
+      tallestRack,
+      tallestTiedCount,
+      features,
+    ]);
 
     useEffect(() => {
       sceneRef.current?.setAnnotationsVisible(preferences.showAnnotations);
@@ -316,7 +358,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
           </div>
           {preferences.help.showShortcutHints && (
             <span className="hidden sm:inline-block px-2 py-0.5 rounded-md bg-white/62 dark:bg-slate-900/60 backdrop-blur-xs text-[10px] text-slate-600 dark:text-slate-300 w-fit">
-              Clic en rack: editar · Arrastrar: mover · R: rotar 90° · ?: ayuda
+              Clic: seleccionar · Arrastrar: mover · R: rotar 90° · doble clic: editar · ?: ayuda
             </span>
           )}
         </div>
@@ -540,6 +582,47 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
             );
           })()}
 
+        {/* HUD de coordenadas del objeto seleccionado / durante arrastre */}
+        {preferences.placement.showCoordsHud &&
+          selectedObject &&
+          (() => {
+            const isDragged =
+              objectDragInfo && objectDragInfo.objectId === selectedObject.id;
+            const hudX = isDragged ? objectDragInfo.x : selectedObject.x;
+            const hudZ = isDragged ? objectDragInfo.z : selectedObject.z;
+            const hudRot = isDragged ? objectDragInfo.rotation : selectedObject.rotation;
+            return (
+              <div className="pointer-events-none absolute bottom-[calc(var(--rv-dock-h,3rem)+4rem)] left-2.5 z-10">
+                <div
+                  className={cn(
+                    'px-2.5 py-1.5 rounded-xl backdrop-blur-md border shadow-md text-[10px] font-mono tabular-nums',
+                    isDragged && objectDragInfo.blocked
+                      ? 'bg-amber-950/92 border-amber-400/70 text-amber-100'
+                      : 'bg-slate-900/88 border-white/15 text-slate-100'
+                  )}
+                >
+                  <div className="flex items-center gap-2 whitespace-nowrap">
+                    <span className="font-bold text-emerald-300">{selectedObject.label}</span>
+                    <span>X {fmtNum(hudX)} m</span>
+                    <span>Z {fmtNum(hudZ)} m</span>
+                    <span>θ {Math.round(hudRot)}°</span>
+                    <span className="text-slate-400">Y {fmtNum(selectedObject.elevation)} m</span>
+                  </div>
+                  {isDragged && objectDragInfo.blocked && (
+                    <div className="mt-0.5 text-[9.5px] font-sans font-semibold text-amber-300">
+                      Bloqueado por colisión (SAT / huella) o límite del recinto
+                    </div>
+                  )}
+                  {isDragged && !objectDragInfo.snapping && (
+                    <div className="mt-0.5 text-[9px] font-sans text-slate-300">
+                      Snap desactivado (Alt)
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+
         {/* Barra flotante rápida para el rack seleccionado */}
         {selectedRack && (
           <div className="absolute bottom-[calc(var(--rv-dock-h,3rem)+0.625rem)] left-1/2 -translate-x-1/2 z-10 flex items-center gap-1 px-2 py-1.5 rounded-xl bg-slate-900/92 text-white backdrop-blur-md border border-white/15 shadow-lg max-w-[95%]">
@@ -589,6 +672,65 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
               type="button"
               onClick={() => onRackSelect(null)}
               aria-label="Deseleccionar rack"
+              className="inline-flex items-center justify-center w-7 h-7 rounded-lg text-slate-300 hover:text-white hover:bg-white/15 transition-colors"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* Barra flotante rápida para el objeto seleccionado */}
+        {selectedObject && (
+          <div className="absolute bottom-[calc(var(--rv-dock-h,3rem)+0.625rem)] left-1/2 -translate-x-1/2 z-10 flex items-center gap-1 px-2 py-1.5 rounded-xl bg-slate-900/92 text-white backdrop-blur-md border border-emerald-400/35 shadow-lg max-w-[95%]">
+            <div className="flex items-center gap-1.5 px-1.5 text-xs min-w-0">
+              <span className="font-mono font-bold text-emerald-300 truncate max-w-[8rem]">
+                {selectedObject.label}
+              </span>
+              <span className="hidden sm:inline font-mono text-[10.5px] text-slate-300 whitespace-nowrap">
+                {fmtNum(selectedObject.width)}×{fmtNum(selectedObject.depth)}×{fmtNum(selectedObject.height)} m ·{' '}
+                {Math.round(selectedObject.rotation)}°
+              </span>
+            </div>
+            <span className="w-px h-4 bg-white/15" />
+            <button
+              type="button"
+              onClick={() => onRotateSelectedObject(-90)}
+              title={tip('Rotar objeto -90° (Shift+R)')}
+              className="inline-flex items-center gap-1 h-7 px-2 rounded-lg text-[11px] font-semibold bg-white/10 hover:bg-white/20 transition-colors"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">-90°</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onRotateSelectedObject(90)}
+              title={tip('Rotar objeto +90° (R)')}
+              className="inline-flex items-center gap-1 h-7 px-2 rounded-lg text-[11px] font-semibold bg-white/10 hover:bg-white/20 transition-colors"
+            >
+              <RotateCw className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">+90°</span>
+            </button>
+            <button
+              type="button"
+              onClick={onEditSelectedObject}
+              title={tip('Editar objeto (Enter)')}
+              className="inline-flex items-center gap-1 h-7 px-2.5 rounded-lg text-[11px] font-semibold bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition-colors"
+            >
+              <Pencil className="w-3 h-3" />
+              <span>Editar</span>
+            </button>
+            <button
+              type="button"
+              onClick={onDuplicateSelectedObject}
+              title={tip('Duplicar objeto (D)')}
+              className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 transition-colors"
+            >
+              <CopyPlus className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onObjectSelect(null)}
+              aria-label="Deseleccionar objeto"
               className="inline-flex items-center justify-center w-7 h-7 rounded-lg text-slate-300 hover:text-white hover:bg-white/15 transition-colors"
             >
               <X className="w-3.5 h-3.5" />

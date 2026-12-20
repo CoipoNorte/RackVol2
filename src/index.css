@@ -310,6 +310,29 @@ input[type="range"].rv-range::-moz-range-thumb {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
 }
 
+.rv-object-label.is-selected {
+  border-color: rgba(2, 132, 199, 0.85);
+  box-shadow: 0 0 0 2px rgba(14, 165, 233, 0.25), 0 3px 10px rgba(15, 23, 42, 0.2);
+  color: #075985;
+}
+
+.dark .rv-object-label.is-selected {
+  color: #e0f2fe;
+  border-color: rgba(56, 189, 248, 0.8);
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.22), 0 3px 10px rgba(0, 0, 0, 0.5);
+}
+
+.rv-object-label.is-blocked {
+  border-color: rgba(239, 68, 68, 0.9);
+  color: #b91c1c;
+  background: rgba(254, 242, 242, 0.95);
+}
+
+.dark .rv-object-label.is-blocked {
+  color: #fecaca;
+  background: rgba(69, 10, 10, 0.92);
+}
+
 .rv-object-label-dot {
   width: 6px;
   height: 6px;

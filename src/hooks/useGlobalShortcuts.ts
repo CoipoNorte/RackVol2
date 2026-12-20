@@ -14,9 +14,12 @@ export interface GlobalShortcutHandlers {
   /** Grupos de atajos desactivados. */
   disabledGroups: ShortcutGroup[];
   selectedRackId: string | null;
+  selectedObjectId: string | null;
   rackIds: string[];
+  objectIds: string[];
   onRotate: (deltaDeg: number) => void;
   onSelectRack: (rackId: string | null) => void;
+  onSelectObject: (objectId: string | null) => void;
   onEditSelected: () => void;
   onDuplicateSelected: () => void;
   onNudge: (dx: number, dz: number, large: boolean) => void;
@@ -97,41 +100,46 @@ export function useGlobalShortcuts(handlers: GlobalShortcutHandlers): void {
         return;
       }
 
-      const selected = h.selectedRackId;
+      const hasSelection = Boolean(h.selectedRackId || h.selectedObjectId);
       switch (id) {
         case 'rotateCW':
-          if (!selected) return;
+          if (!hasSelection) return;
           e.preventDefault();
           h.onRotate(90);
           return;
         case 'rotateCCW':
-          if (!selected) return;
+          if (!hasSelection) return;
           e.preventDefault();
           h.onRotate(-90);
           return;
         case 'nextRack':
         case 'prevRack': {
-          if (h.rackIds.length === 0) return;
+          // Si hay un objeto seleccionado, Tab recorre el mobiliario; si no, los racks.
+          const cyclingObjects = Boolean(h.selectedObjectId && !h.selectedRackId);
+          const ids = cyclingObjects ? h.objectIds : h.rackIds;
+          if (ids.length === 0) return;
           e.preventDefault();
-          const idx = selected ? h.rackIds.indexOf(selected) : -1;
+          const current = cyclingObjects ? h.selectedObjectId : h.selectedRackId;
+          const idx = current ? ids.indexOf(current) : -1;
           const forward = id === 'nextRack';
           const nextIdx = forward
-            ? idx < 0 || idx >= h.rackIds.length - 1
+            ? idx < 0 || idx >= ids.length - 1
               ? 0
               : idx + 1
             : idx <= 0
-              ? h.rackIds.length - 1
+              ? ids.length - 1
               : idx - 1;
-          h.onSelectRack(h.rackIds[nextIdx]);
+          if (cyclingObjects) h.onSelectObject(ids[nextIdx]);
+          else h.onSelectRack(ids[nextIdx]);
           return;
         }
         case 'editRack':
-          if (!selected || e.repeat) return;
+          if (!hasSelection || e.repeat) return;
           e.preventDefault();
           h.onEditSelected();
           return;
         case 'duplicateRack':
-          if (!selected || e.repeat) return;
+          if (!hasSelection || e.repeat) return;
           e.preventDefault();
           h.onDuplicateSelected();
           return;
@@ -139,7 +147,7 @@ export function useGlobalShortcuts(handlers: GlobalShortcutHandlers): void {
         case 'nudgeDown':
         case 'nudgeLeft':
         case 'nudgeRight': {
-          if (!selected) return;
+          if (!hasSelection) return;
           e.preventDefault();
           const large = e.shiftKey;
           if (id === 'nudgeUp') h.onNudge(0, -1, large);

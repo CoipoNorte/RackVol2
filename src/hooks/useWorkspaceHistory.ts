@@ -19,6 +19,7 @@ function contentChanged(a: WorkspaceState, b: WorkspaceState): boolean {
     a.door !== b.door ||
     a.features !== b.features ||
     a.racks !== b.racks ||
+    a.objects !== b.objects ||
     a.lastRackTemplate !== b.lastRackTemplate ||
     a.lastCreatedRackId !== b.lastCreatedRackId ||
     a.nextRackNumber !== b.nextRackNumber ||

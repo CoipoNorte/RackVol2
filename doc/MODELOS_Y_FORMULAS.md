@@ -113,6 +113,7 @@ Integración numérica en `600` pasos logarítmicos entre $c_i$ y $c_{\min}$ usa
   - $A_{\text{PRV,inst}} = \sum_{p \in \text{prvs}} \max(0,\ \text{areaCm2}_p) \cdot \left\lfloor \max(0,\ \text{count}_p) \right\rfloor$ (`cm²`).
   - Comparativa educativa (sin `PASS/FAIL`): `déficit = max(0, requiredVentArea125Cm2 − A_PRV,inst)` y `superávit = max(0, A_PRV,inst − requiredVentArea125Cm2)`. El área efectiva real depende del fabricante y de la aprobación del AHJ; no sustituye el cálculo de FanTestic Integrity.
   - Posición HVAC: el centro se acota dentro de la sala según su huella girada (`hvacHalfExtents`/`clampHvacUnitToRoom`); la altura de montaje aplica a `mount: 'wall'` y se acota a la altura útil entre piso terminado y cielo falso.
+  - Colisión de mobiliario/equipos (`src/utils/objectGeometry.ts`): huellas exactas `box` (rectángulo orientado SAT), `l-shape` (dos rectángulos) y `cylinder` (círculo `r = min(w, d)/2`), con separación mínima `0.04 m` y margen de pared `0.04 m`; dos elementos solo colisionan si se solapan horizontalmente **y** verticalmente (`[elevation, elevation + height]`). Al rotar o editar, si la posición colisiona se busca el hueco válido más cercano (`findNearestValidObjectPlacement`) y se avisa al usuario; si no existe, se rechaza el cambio.
 
 ---
 

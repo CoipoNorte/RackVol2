@@ -15,11 +15,17 @@ import {
 } from '../src/data/objectCatalog';
 import {
   computeObjectDisplacedVolume,
+  computeObjectPlacementGuides,
   findFreeObjectSpot,
+  findNearestValidObjectPlacement,
   fitObjectToRoom,
   fitObjectsToRoom,
   getObjectFootprintRects,
+  isObjectPlacementValid,
+  objectCollidesWithObjects,
+  objectCollidesWithRacks,
   objectVolumeWithinHeight,
+  resolveObjectDragPosition,
 } from '../src/utils/objectGeometry';
 import { sanitizeWorkspace } from '../src/db/rackvolDb';
 import {
@@ -1013,4 +1019,225 @@ test('entrega 2: ajuste de objetos al recinto, hueco libre y capa showObjects', 
     preferences: { ...baseWs.preferences, showObjects: 'no' },
   });
   assert.equal(coerced.preferences.showObjects, true);
+});
+
+test('entrega 3: colisión SAT con huellas L/círculo, altura, arrastre, giro y guías', () => {
+  const room = { name: 'Sala', width: 5, length: 5, height: 3, protectedHeight: 2.5 };
+  const makeObj = (
+    over: Partial<RoomObject> & Pick<RoomObject, 'id' | 'x' | 'z' | 'width' | 'depth'>
+  ): RoomObject => ({
+    presetId: 'custom',
+    label: over.id,
+    category: 'oficina',
+    height: 0.75,
+    rotation: 0,
+    elevation: 0,
+    footprint: 'box',
+    volumeMode: 'preset',
+    volumeM3: 0.1,
+    ...over,
+  });
+  const rack = {
+    id: 'r1',
+    label: 'R-01',
+    width: 0.6,
+    depth: 1.0,
+    height: 2.0,
+    x: 2.5,
+    z: 2.5,
+    rotation: 0,
+  };
+
+  // L-shape: un objeto en el hueco de la L no colisiona; en el brazo sí.
+  const lDesk = makeObj({
+    id: 'l-desk',
+    x: 2.5,
+    z: 2.5,
+    width: 1.6,
+    depth: 1.2,
+    footprint: 'l-shape',
+  });
+  const inNotch = makeObj({ id: 'notch', x: 2.5 + 0.45, z: 2.5 + 0.3, width: 0.4, depth: 0.4 });
+  const inArm = makeObj({ id: 'arm', x: 2.5 - 0.6, z: 2.5 + 0.3, width: 0.4, depth: 0.4 });
+  assert.equal(objectCollidesWithObjects(inNotch, [lDesk], 0), false);
+  assert.equal(objectCollidesWithObjects(inArm, [lDesk], 0), true);
+
+  // Círculo: mesa redonda de radio 0.6 m (sin usar la caja envolvente cuadrada).
+  const roundTable = makeObj({
+    id: 'round',
+    x: 2.5,
+    z: 2.5,
+    width: 1.2,
+    depth: 1.2,
+    footprint: 'cylinder',
+  });
+  const circleNear = makeObj({ id: 'cn', x: 2.5, z: 2.5 + 0.78, width: 0.4, depth: 0.4 });
+  const circleFar = makeObj({ id: 'cf', x: 2.5, z: 2.5 + 0.82, width: 0.4, depth: 0.4 });
+  assert.equal(objectCollidesWithObjects(circleNear, [roundTable], 0), true);
+  assert.equal(objectCollidesWithObjects(circleFar, [roundTable], 0), false);
+
+  // Rectángulo rotado 90° contra círculo (SAT + círculo-rect).
+  const rotatedBar = makeObj({
+    id: 'bar',
+    x: 2.5 + 0.68,
+    z: 2.5,
+    width: 1.0,
+    depth: 0.2,
+    rotation: 90,
+  });
+  assert.equal(objectCollidesWithObjects(rotatedBar, [roundTable], 0), true);
+  const rotatedBarFar = makeObj({ ...rotatedBar, id: 'bar-far', x: 2.5 + 0.72 });
+  assert.equal(objectCollidesWithObjects(rotatedBarFar, [roundTable], 0), false);
+
+  // Círculo contra círculo.
+  const smallRound = makeObj({
+    id: 'round-2',
+    x: 2.5 + 1.0,
+    z: 2.5,
+    width: 1.0,
+    depth: 1.0,
+    footprint: 'cylinder',
+  });
+  assert.equal(objectCollidesWithObjects(smallRound, [roundTable], 0), true);
+  assert.equal(
+    objectCollidesWithObjects({ ...smallRound, x: 2.5 + 1.25 }, [roundTable], 0),
+    false
+  );
+
+  // Franja vertical: un monitor apoyado sobre el escritorio (elevación 0.75) no colisiona con él.
+  const desk = makeObj({ id: 'desk', x: 1, z: 4, width: 1.2, depth: 0.6, height: 0.75 });
+  const monitorOnDesk = makeObj({
+    id: 'monitor',
+    x: 1,
+    z: 4,
+    width: 0.5,
+    depth: 0.25,
+    height: 0.45,
+    elevation: 0.75,
+  });
+  const monitorOnFloor = makeObj({ ...monitorOnDesk, id: 'monitor-floor', elevation: 0 });
+  assert.equal(objectCollidesWithObjects(monitorOnDesk, [desk], 0), false);
+  assert.equal(objectCollidesWithObjects(monitorOnFloor, [desk], 0), true);
+
+  // Colisión contra racks y validez completa dentro del recinto.
+  const overlapRack = makeObj({ id: 'or', x: 2.5, z: 2.5, width: 0.8, depth: 0.5 });
+  assert.equal(objectCollidesWithRacks(overlapRack, [rack], 0), true);
+  assert.equal(isObjectPlacementValid(overlapRack, [], [rack], room), false);
+  assert.equal(
+    isObjectPlacementValid({ ...overlapRack, x: 0.2, z: 0.2 }, [], [rack], room),
+    false,
+    'fuera de paredes'
+  );
+  const freeObj = makeObj({ id: 'free', x: 4.2, z: 4.2, width: 0.8, depth: 0.5 });
+  assert.equal(isObjectPlacementValid(freeObj, [overlapRack], [rack], room), true);
+
+  // Búsqueda de posición válida más cercana al rotar/editar.
+  const blockedCandidate = makeObj({ id: 'move', x: 2.5, z: 2.5, width: 0.8, depth: 0.5 });
+  const relocated = findNearestValidObjectPlacement(blockedCandidate, [], [rack], room);
+  assert.ok(relocated);
+  assert.equal(relocated.nudged, true);
+  assert.equal(isObjectPlacementValid(relocated.object, [], [rack], room), true);
+  assert.equal(relocated.object.id, 'move');
+
+  const rotatedNearWall = findNearestValidObjectPlacement(
+    makeObj({ id: 'wall', x: 0.45, z: 0.45, width: 1.2, depth: 0.6, rotation: 90 }),
+    [],
+    [],
+    room
+  );
+  assert.ok(rotatedNearWall);
+  assert.equal(isObjectPlacementValid(rotatedNearWall.object, [], [], room), true);
+
+  const tinyRoom = { name: 'Mini', width: 2, length: 2, height: 2.5, protectedHeight: 2 };
+  const hugeBlocker = makeObj({ id: 'huge', x: 1, z: 1, width: 1.9, depth: 1.9 });
+  const impossible = findNearestValidObjectPlacement(
+    makeObj({ id: 'impossible', x: 1, z: 1, width: 1.9, depth: 1.9 }),
+    [hugeBlocker],
+    [],
+    tinyRoom
+  );
+  assert.equal(impossible, null);
+
+  // Arrastre/nudge con snap, deslizamiento y bloqueo sin penetrar el rack.
+  const dragObj = makeObj({ id: 'drag', x: 4.0, z: 4.0, width: 0.8, depth: 0.5 });
+  const freeMove = resolveObjectDragPosition(
+    dragObj,
+    3.83,
+    3.83,
+    { x: dragObj.x, z: dragObj.z },
+    [dragObj],
+    [rack],
+    room,
+    0.1
+  );
+  assert.equal(freeMove.blocked, false);
+  near(freeMove.pos.x, 3.8);
+  near(freeMove.pos.z, 3.8);
+
+  const leftObj = makeObj({ id: 'left', x: 1.0, z: 1.0, width: 0.8, depth: 0.5 });
+  const collideMove = resolveObjectDragPosition(
+    leftObj,
+    1.6,
+    1.0,
+    { x: leftObj.x, z: leftObj.z },
+    [leftObj],
+    [{ ...rack, x: 2.0, z: 1.0 }],
+    room,
+    0
+  );
+  assert.equal(collideMove.blocked, true);
+  assert.ok(collideMove.pos.x <= 1.27, `debe detenerse antes del rack: ${collideMove.pos.x}`);
+  assert.equal(
+    isObjectPlacementValid({ ...leftObj, ...collideMove.pos }, [leftObj], [{ ...rack, x: 2.0, z: 1.0 }], room),
+    true
+  );
+
+  // Nudge de un objeto elevado sobre el escritorio: permitido (no hay solape vertical).
+  const elevatedNudge = resolveObjectDragPosition(
+    monitorOnDesk,
+    monitorOnDesk.x + 0.05,
+    monitorOnDesk.z,
+    { x: monitorOnDesk.x, z: monitorOnDesk.z },
+    [desk, monitorOnDesk],
+    [],
+    room,
+    0
+  );
+  assert.equal(elevatedNudge.blocked, false);
+  near(elevatedNudge.pos.x, monitorOnDesk.x + 0.05);
+
+  // Guías de alineación para objetos con imán suave al centro de la sala.
+  const offCenter = makeObj({ id: 'off', x: 2.56, z: 1.0, width: 0.8, depth: 0.5 });
+  const centered = computeObjectPlacementGuides({ ...offCenter, height: 0.75, elevation: 0, footprint: 'box', presetId: 'custom', label: 'off', category: 'oficina', volumeMode: 'preset', volumeM3: 0 }, [], [], room, 0.1, true);
+  near(centered.x, 2.5);
+  assert.ok(centered.guides.some((g) => g.axis === 'x' && g.value === 2.5));
+  const noMagnet = computeObjectPlacementGuides(offCenter, [], [], room, 0.1, false);
+  near(noMagnet.x, 2.56);
+
+  // findFreeObjectSpot también respeta la huella circular (no solo el AABB).
+  const spotRoom = { name: 'Spot', width: 3, length: 3, height: 2.5, protectedHeight: 2 };
+  const centerTable = makeObj({
+    id: 'ct',
+    x: 1.5,
+    z: 1.5,
+    width: 1.6,
+    depth: 1.6,
+    footprint: 'cylinder',
+  });
+  const spot = findFreeObjectSpot(
+    { width: 0.4, depth: 0.4, rotation: 0, height: 0.5, footprint: 'box' },
+    [centerTable],
+    [],
+    spotRoom,
+    0.05
+  );
+  assert.equal(spot.free, true);
+  assert.equal(
+    objectCollidesWithObjects(
+      makeObj({ id: '__spot__', x: spot.x, z: spot.z, width: 0.4, depth: 0.4, height: 0.5 }),
+      [centerTable],
+      0.05
+    ),
+    false
+  );
 });

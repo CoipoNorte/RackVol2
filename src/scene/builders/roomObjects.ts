@@ -8,6 +8,7 @@ export interface ObjectVisual {
   id: string;
   group: THREE.Group;
   signature: string;
+  setHighlight: (opts: { selected: boolean; hovered: boolean; blocked: boolean }) => void;
   dispose: () => void;
 }
 
@@ -307,6 +308,25 @@ export function buildObjectVisual(obj: RoomObject, isDark: boolean): ObjectVisua
     }
   }
 
+  // Marco de selección/colisión (aristas de la caja envolvente, sin añadir geometría al raycast).
+  const highlightSrcGeo = new THREE.BoxGeometry(w + 0.035, h + 0.035, d + 0.035);
+  const highlightGeo = new THREE.EdgesGeometry(highlightSrcGeo);
+  highlightSrcGeo.dispose();
+  geos.push(highlightGeo);
+  const highlightMat = new THREE.LineBasicMaterial({
+    color: '#0284c7',
+    transparent: true,
+    opacity: 0.95,
+    depthTest: false,
+  });
+  mats.push(highlightMat);
+  const highlightBox = new THREE.LineSegments(highlightGeo, highlightMat);
+  highlightBox.position.y = h / 2;
+  highlightBox.renderOrder = 30;
+  highlightBox.visible = false;
+  highlightBox.userData.ignoreRaycast = true;
+  group.add(highlightBox);
+
   // Etiqueta CSS2D con punto de color de categoría.
   const labelEl = document.createElement('div');
   labelEl.className = 'rv-object-label';
@@ -322,10 +342,35 @@ export function buildObjectVisual(obj: RoomObject, isDark: boolean): ObjectVisua
   labels.push(label);
   group.add(label);
 
+  const baseFootprintColor = categoryMeta?.color ?? '#0ea5e9';
+  const setHighlight: ObjectVisual['setHighlight'] = ({ selected, hovered, blocked }) => {
+    highlightBox.visible = selected || hovered || blocked;
+    labelEl.classList.toggle('is-selected', selected && !blocked);
+    labelEl.classList.toggle('is-blocked', blocked);
+    if (blocked) {
+      highlightMat.color.set('#ef4444');
+      footprintMat.color.set('#ef4444');
+      footprintMat.opacity = 1;
+    } else if (selected) {
+      highlightMat.color.set('#0284c7');
+      footprintMat.color.set('#0284c7');
+      footprintMat.opacity = 1;
+    } else if (hovered) {
+      highlightMat.color.set('#38bdf8');
+      footprintMat.color.set('#38bdf8');
+      footprintMat.opacity = 0.95;
+    } else {
+      footprintMat.color.set(baseFootprintColor);
+      footprintMat.opacity = ghosted ? 0.35 : 0.7;
+    }
+  };
+  setHighlight({ selected: false, hovered: false, blocked: false });
+
   return {
     id: obj.id,
     group,
     signature: getObjectVisualSignature(obj, isDark),
+    setHighlight,
     dispose: () => {
       for (const l of labels) {
         l.removeFromParent();

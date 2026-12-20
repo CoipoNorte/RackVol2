@@ -236,20 +236,27 @@ function findBestAxisAlignment(
   return best;
 }
 
+export interface GuideRect extends Rect2D {
+  id: string;
+}
+
 /**
- * Calcula guías de alineación (centro de sala, paredes y otros racks) y aplica
- * un imán suave si el ajuste no produce colisiones ni sale del recinto.
+ * Calcula guías de alineación (centro de sala, paredes y otras huellas) para
+ * cualquier rectángulo del plano y aplica un imán suave si el ajuste es válido.
+ * `validate` permite usar un comprobador de colisiones específico (p. ej.
+ * huellas L/círculo de mobiliario) en lugar del SAT de racks.
  */
-export function computePlacementGuides(
-  candidate: RackItem,
-  allRacks: RackItem[],
+export function computeRectPlacementGuides(
+  candidate: GuideRect,
+  others: GuideRect[],
   room: RoomConfig,
   tolerance = 0.1,
-  magnet = true
+  magnet = true,
+  validate?: (candidate: Rect2D) => boolean
 ): PlacementGuideResult {
   const half = getRectAABBHalfExtents(candidate);
-  const others = allRacks.filter((r) => r.id !== candidate.id);
-  const otherRects = others.map((r) => {
+  const filtered = others.filter((r) => r.id !== candidate.id);
+  const otherRects = filtered.map((r) => {
     const h = getRectAABBHalfExtents(r);
     return { x: r.x, z: r.z, hx: h.x, hz: h.z };
   });
@@ -257,7 +264,7 @@ export function computePlacementGuides(
   const xAnchors = [candidate.x - half.x, candidate.x, candidate.x + half.x];
   const zAnchors = [candidate.z - half.z, candidate.z, candidate.z + half.z];
 
-  // Objetivo: ancla del rack candidato -> coordenada real de la línea guía.
+  // Objetivo: ancla del candidato -> coordenada real de la línea guía.
   const xTargets: Array<{ anchor: number; guideValue: number }> = [
     { anchor: room.width / 2, guideValue: room.width / 2 },
     { anchor: WALL_MARGIN, guideValue: 0 },
@@ -288,10 +295,11 @@ export function computePlacementGuides(
   if (magnet) {
     if (bestX) nextX = roundTo(candidate.x + bestX.shift, 4);
     if (bestZ) nextZ = roundTo(candidate.z + bestZ.shift, 4);
-    const adjusted: RackItem = { ...candidate, x: nextX, z: nextZ };
-    const valid =
-      isRectInsideRoom(adjusted, room, WALL_MARGIN) &&
-      !hasAnyCollision(adjusted, others, MIN_RACK_GAP);
+    const adjusted: GuideRect = { ...candidate, x: nextX, z: nextZ };
+    const valid = validate
+      ? validate(adjusted)
+      : isRectInsideRoom(adjusted, room, WALL_MARGIN) &&
+        !hasAnyCollision(adjusted, filtered, MIN_RACK_GAP);
     if (!valid) {
       if (bestX) nextX = candidate.x;
       if (bestZ) nextZ = candidate.z;
@@ -307,6 +315,20 @@ export function computePlacementGuides(
   }
 
   return { x: nextX, z: nextZ, guides };
+}
+
+/**
+ * Calcula guías de alineación (centro de sala, paredes y otros racks) y aplica
+ * un imán suave si el ajuste no produce colisiones ni sale del recinto.
+ */
+export function computePlacementGuides(
+  candidate: RackItem,
+  allRacks: RackItem[],
+  room: RoomConfig,
+  tolerance = 0.1,
+  magnet = true
+): PlacementGuideResult {
+  return computeRectPlacementGuides(candidate, allRacks, room, tolerance, magnet);
 }
 
 /**

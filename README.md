@@ -19,7 +19,7 @@ Aplicación web 3D interactiva (construida con **Three.js**, **React**, **TypeSc
   - Puntos cardinales `N/S/E/O`, puerta/equipo Fan Test con ventilador y manómetro animados.
   - Estructura 3D de piso falso y cielo falso (plenums, retícula, difusores y marcas de cota), ventanas, fugas inventariadas, equipos HVAC y rejillas PRV.
   - Simulación animada de descarga de gas y de presurización/despresurización (`+Pa` / `-Pa`).
-  - Mobiliario y equipos del recinto renderizados en 3D con etiquetas, elevación y capa visible propia.
+  - Mobiliario y equipos del recinto renderizados en 3D con etiquetas, elevación, capa visible propia, selección con marco, arrastre con snap/guías/HUD y colisión exacta (SAT, huellas L/círculo y solapamiento vertical).
   - Tema claro/oscuro y capas configurables (cotas, grilla, boquillas, cielo/piso falso, ventanas, fugas, HVAC, PRV y mobiliario).
 - **Inventario de racks y mobiliario/equipos:**
   - Modal **Inventario** con pestañas **Racks** y **Mobiliario y equipos**: catálogo de más de 40 presets (oficina, cómputo, electrodomésticos, laboratorio, biblioteca y bodega) con búsqueda y filtro por categoría.
@@ -70,7 +70,7 @@ Aplicación web 3D interactiva (construida con **Three.js**, **React**, **TypeSc
 - **Cotas:** activa/desactiva las anotaciones 3D desde la barra o con `3`.
 - **Puerta Fan Test:** pulsa **Puerta** o la puerta roja del visor para cambiar pared, offset, dimensiones y animación del ventilador.
 - **Racks:** clic en un rack para editarlo; arrástralo para moverlo; usa `R`/`Shift+R` para rotarlo o **Ordenar** para aplicar una de las 10 distribuciones.
-- **Mobiliario y equipos:** abre **Inventario** en la barra superior, pestaña **Mobiliario y equipos**, agrega presets del catálogo y edítalos desde la lista o haciendo clic en el objeto 3D.
+- **Mobiliario y equipos:** abre **Inventario** en la barra superior, pestaña **Mobiliario y equipos**, agrega presets del catálogo. En el visor, un clic selecciona el objeto (marco azul), arrástralo para moverlo con snap/guías/HUD, usa la barra flotante o `R`/`Shift+R` para rotarlo, flechas/`Shift` para ajustar, `D` para duplicar y doble clic o `Enter` para abrir su edición numérica. La colisión usa la huella real (caja, L o círculo) y permite equipos elevados sobre escritorios/mesones.
 - **Simulaciones:** **Simular gas** para la descarga; `P`/`Shift+P` para presurizar/despresurizar.
 
 ### 3. Laboratorio Fan Test y agentes
@@ -86,10 +86,10 @@ Aplicación web 3D interactiva (construida con **Three.js**, **React**, **TypeSc
 ### Atajos de teclado activos
 | Tecla | Acción |
 | --- | --- |
-| `R` / `Shift + R` | Rotar el rack seleccionado `+90°` / `-90°` |
-| `Tab` / `Shift + Tab` | Seleccionar siguiente / anterior rack |
-| `Enter` | Editar el rack seleccionado |
-| `D` | Duplicar el rack seleccionado |
+| `R` / `Shift + R` | Rotar el rack u objeto seleccionado `+90°` / `-90°` |
+| `Tab` / `Shift + Tab` | Seleccionar siguiente / anterior rack (u objeto si hay mobiliario seleccionado) |
+| `Enter` | Editar el rack u objeto seleccionado |
+| `D` | Duplicar el rack u objeto seleccionado |
 | `1` / `2` / `3` | Vista 3D / Planta / alternar cotas |
 | `+` / `-` | Acercar / alejar cámara |
 | `G` | Iniciar/detener simulación de gas |
@@ -97,7 +97,7 @@ Aplicación web 3D interactiva (construida con **Three.js**, **React**, **TypeSc
 | `Ctrl / Cmd + Z` | Deshacer el último cambio de contenido |
 | `Ctrl / Cmd + Shift + Z` o `Ctrl / Cmd + Y` | Rehacer |
 | `C` | Centrar/encuadrar la vista |
-| `↑` / `↓` / `←` / `→` | Mover el rack seleccionado (`Shift` = paso grande) |
+| `↑` / `↓` / `←` / `→` | Mover el rack u objeto seleccionado (`Shift` = paso grande) |
 | `?` / `F1` | Abrir/cerrar ayuda de atajos |
 | `Esc` | Cerrar modal o ayuda |
 

@@ -29,7 +29,7 @@ Antes de tocar dominio/3D/UI, lee `doc/INDEX.md` y el doc relevante:
 - `doc/MODELOS_Y_FORMULAS.md`: ecuaciones exactas de cálculos, agentes y Fan Test.
 - `doc/ESCENA_3D_Y_LAYOUT.md`: convenciones Three.js/SAT/layouts.
 - `doc/DATOS_Y_PERSISTENCIA.md`: `WorkspaceState` v4 (`features`, `objects`, `project`, `preferences`), IndexedDB y formatos JSON/CSV/TSV + traspaso FanTestic.
-- `src/data/objectCatalog.ts` (catálogo puro de presets `ObjectPreset`) y `src/utils/objectGeometry.ts` (huellas, volumen, ajuste a sala y hueco libre) sostienen la capa de mobiliario/equipos (`objects: RoomObject[]`). El inventario (`InventoryModal`/`ObjectEditModal`), el render 3D (`src/scene/builders/roomObjects.ts`) y la capa `showObjects` ya están implementados (Entrega 2). Las plantillas de terrario y la edición 3D avanzada están pendientes (ver `doc/PLAN_OBJETOS_Y_PREENSATO.md`).
+- `src/data/objectCatalog.ts` (catálogo puro de presets `ObjectPreset`) y `src/utils/objectGeometry.ts` (huellas, volumen, ajuste a sala y hueco libre) sostienen la capa de mobiliario/equipos (`objects: RoomObject[]`). El inventario (`InventoryModal`/`ObjectEditModal`), el render 3D (`src/scene/builders/roomObjects.ts`), la capa `showObjects`, la edición 3D avanzada (selección, arrastre con snap/guías/HUD, colisión SAT con huellas L/círculo y franja vertical, rotación/nudge/duplicado y deshacer global de `objects`) ya están implementados (Entregas 2 y 3). Las plantillas de terrario y el módulo de pre-ensayo están pendientes (ver `doc/PLAN_OBJETOS_Y_PREENSATO.md`).
 
 ## Quirks de arquitectura que no son obvios
 
