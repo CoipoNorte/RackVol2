@@ -9,11 +9,11 @@ import {
   FlaskConical,
   FolderKanban,
   Gauge,
+  Layers,
   LayoutGrid,
   Moon,
   Plus,
   Redo2,
-  Server,
   SlidersHorizontal,
   Square,
   Sun,
@@ -49,6 +49,7 @@ export type ActiveToolId =
 
 interface TopBarProps {
   rackCount: number;
+  objectCount: number;
   nextTemplate: RackDimensions;
   gasAgent: GasAgent;
   gasPhase: GasPhase;
@@ -97,6 +98,7 @@ const DRAG_THRESHOLD_PX = 6;
 
 export const TopBar: React.FC<TopBarProps> = ({
   rackCount,
+  objectCount,
   nextTemplate,
   gasAgent,
   gasPhase,
@@ -513,6 +515,9 @@ export const TopBar: React.FC<TopBarProps> = ({
           }}
           onFocus={revealIfEdge}
           aria-pressed={activeTool === 'racks'}
+          title={tip(
+            `Inventario del recinto: ${rackCount} rack(s) y ${objectCount} mobiliario/equipo(s)`
+          )}
           className={cn(
             pillBase,
             'text-amber-900 bg-amber-50/90 hover:bg-amber-100 border-amber-200/90',
@@ -520,10 +525,10 @@ export const TopBar: React.FC<TopBarProps> = ({
             activeTool === 'racks' && activeRing
           )}
         >
-          <Server className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-          <span>Racks</span>
+          <Layers className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+          <span>Inventario</span>
           <span className="px-1.5 py-0.2 rounded-full text-[10.5px] font-mono font-bold bg-amber-200/80 dark:bg-amber-800/80 text-amber-950 dark:text-amber-100">
-            {rackCount}
+            {rackCount + objectCount}
           </span>
         </button>
 

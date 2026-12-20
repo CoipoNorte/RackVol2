@@ -19,7 +19,12 @@ Aplicación web 3D interactiva (construida con **Three.js**, **React**, **TypeSc
   - Puntos cardinales `N/S/E/O`, puerta/equipo Fan Test con ventilador y manómetro animados.
   - Estructura 3D de piso falso y cielo falso (plenums, retícula, difusores y marcas de cota), ventanas, fugas inventariadas, equipos HVAC y rejillas PRV.
   - Simulación animada de descarga de gas y de presurización/despresurización (`+Pa` / `-Pa`).
-  - Tema claro/oscuro y capas configurables (cotas, grilla, boquillas, cielo/piso falso).
+  - Mobiliario y equipos del recinto renderizados en 3D con etiquetas, elevación y capa visible propia.
+  - Tema claro/oscuro y capas configurables (cotas, grilla, boquillas, cielo/piso falso, ventanas, fugas, HVAC, PRV y mobiliario).
+- **Inventario de racks y mobiliario/equipos:**
+  - Modal **Inventario** con pestañas **Racks** y **Mobiliario y equipos**: catálogo de más de 40 presets (oficina, cómputo, electrodomésticos, laboratorio, biblioteca y bodega) con búsqueda y filtro por categoría.
+  - Edición numérica de dimensiones, posición, rotación, elevación, modo/volumen y notas; duplicar, eliminar y vaciar por pestaña.
+  - El volumen desplazado del mobiliario se resta del volumen neto y del neto protegido (respetando la altura de la base); los objetos se reajustan al cambiar el tamaño del recinto.
 - **Gestión de racks sin colisiones:**
   - Alta con preset o medidas heredadas, edición individual, duplicado, borrado y arrastre con deslizamiento.
   - Rotación libre o en pasos de `90°`.
@@ -65,6 +70,7 @@ Aplicación web 3D interactiva (construida con **Three.js**, **React**, **TypeSc
 - **Cotas:** activa/desactiva las anotaciones 3D desde la barra o con `3`.
 - **Puerta Fan Test:** pulsa **Puerta** o la puerta roja del visor para cambiar pared, offset, dimensiones y animación del ventilador.
 - **Racks:** clic en un rack para editarlo; arrástralo para moverlo; usa `R`/`Shift+R` para rotarlo o **Ordenar** para aplicar una de las 10 distribuciones.
+- **Mobiliario y equipos:** abre **Inventario** en la barra superior, pestaña **Mobiliario y equipos**, agrega presets del catálogo y edítalos desde la lista o haciendo clic en el objeto 3D.
 - **Simulaciones:** **Simular gas** para la descarga; `P`/`Shift+P` para presurizar/despresurizar.
 
 ### 3. Laboratorio Fan Test y agentes

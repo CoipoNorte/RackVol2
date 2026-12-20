@@ -64,7 +64,7 @@ interface RoomObject {
 - `src/utils/objectGeometry.ts`: `computeObjectDisplacedVolume()` (`none` → 0, `solid` → caja envolvente, `preset`/`custom` → `volumeM3`), `objectVolumeWithinHeight()` (fracción vertical dentro de la altura protegida respetando `elevation`) y `getObjectFootprintRects()` (huella `box`, dos rectángulos para `l-shape`, envolvente para `cylinder`).
 - Saneamiento (`sanitizeRoomObjects` en `rackvolDb.ts`): dimensiones acotadas a `ROOM_OBJECT_LIMITS` y al recinto, posición dentro de la sala, rotación normalizada, defaults tomados del preset cuando faltan, `solid`/`none` recalculan su volumen y `custom` se acota a `0..1000 m³`. Si un campo válido difiere del preset (p. ej. `volumeMode: 'custom'`), se respeta.
 - Volumen: `computeRoomMetrics(room, racks, features, objects)` expone `objectsVolume` y `protectedObjectsVolume`, que se restan de `netVolume` y `protectedNetVolume`; la ocupación incluye racks + HVAC + objetos. Las métricas de reportes texto/TSV y el informe HTML incluyen inventario y resumen por categoría.
-- **Pendiente (otras entregas):** UI de inventario, render 3D/edición y plantillas de terrario. La UI actual aún no crea `objects`, pero el estado ya persiste, sanea, calcula y reporta los objetos importados o cargados de versiones futuras.
+- **Inventario y render 3D (Entrega 2):** la UI crea y edita `objects` desde **Inventario → Mobiliario y equipos** (`InventoryModal` y `ObjectEditModal`), con catálogo filtrable, ajuste automático a la sala y render procedural en `src/scene/builders/roomObjects.ts`. Las plantillas de terrario y la edición 3D avanzada quedan para entregas posteriores.
 
 ### `ProjectMetadata` (v3)
 | Campo | Saneado (`rackvolDb.ts`) | Default | Uso |
@@ -89,7 +89,7 @@ interface RoomObject {
 - El cielo falso se mide desde el piso terminado; `sanitizeRoomFeatures` acota el plenum del piso y luego el cielo falso a la altura disponible, reubica ventanas/fugas y equipos HVAC dentro del recinto, y `RoomMetrics` expone `finishedFloorY`, `ceilingBottomY`, `usableHeight`, `usableVolume`, `effectiveProtectedHeight`, volúmenes de plenums e `includedPlenumVolume`, además de `hvacVolume` (restado del neto) y `prvInstalledAreaCm2`.
 
 ### `AppPreferences` (v3)
-- Capas: `showAnnotations`, `showGrid`, `showNozzles`, `glassOpacityScale`, `showFalseCeiling`, `showRaisedFloor`, `showWindows`, `showLeaks`, `showHvac`, `showPrv`. La UI de Configuración muestra todas las capas implementadas: cotas, grilla, boquillas, cielo falso, piso falso, ventanas, fugas, HVAC y PRV.
+- Capas: `showAnnotations`, `showGrid`, `showNozzles`, `glassOpacityScale`, `showFalseCeiling`, `showRaisedFloor`, `showWindows`, `showLeaks`, `showHvac`, `showPrv`, `showObjects`. La UI de Configuración muestra todas las capas implementadas: cotas, grilla, boquillas, cielo falso, piso falso, ventanas, fugas, HVAC, PRV y mobiliario/equipos. Ocultar una capa solo cambia la visibilidad en el visor, no los cálculos.
 - `dockMetrics`: `Record<DockMetricId, boolean>` con las 12 métricas del panel inferior; por defecto todas visibles. Si todas están ocultas, el dock muestra un aviso con acceso a Configuración.
 - `help`: `{ showTooltips, showShortcutHints, showWelcomeHelp }`.
 - `keyboard`: `{ enabled, bindings, disabledGroups }` (`bindings` acotado a 48 entradas; se descartan claves peligrosas como `__proto__`; `disabledGroups` solo admite los ids de grupo válidos y se deduplica). Los bindings guardan la combinación principal canónica por id de atajo (`Ctrl+Alt+Shift+Tecla`).

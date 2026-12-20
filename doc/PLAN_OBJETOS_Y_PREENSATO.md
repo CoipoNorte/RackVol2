@@ -19,11 +19,13 @@
 - [x] Pruebas puras en `tests/logic.test.ts` (catálogo, huellas, volumen, elevación, migración, saneamiento y reportes).
 - [x] Documentación actualizada (`README.md`, `AGENTS.md`, `doc/INDEX.md`, `doc/DATOS_Y_PERSISTENCIA.md`, `doc/MODELOS_Y_FORMULAS.md`, `doc/ARQUITECTURA.md`).
 
-### Entrega 2 — Inventario + render 3D (pendiente)
-- [ ] Modal **Inventario** con pestañas **Racks** y **Mobiliario y equipos**: alta desde catálogo con búsqueda/filtro por categoría, edición numérica, duplicar, eliminar, rotación, volumen desplazado y capa visible.
-- [ ] `src/scene/builders/roomObjects.ts` con render procedural (sin assets externos), etiquetas CSS2D y liberación en `dispose()`.
-- [ ] Capa `showObjects` en Apariencia y preferencias; integración en `Viewport3D`/`RackVolScene`.
-- [ ] Ajuste de objetos al cambiar el tamaño del recinto y reportes con inventario ya visibles en la ficha.
+### Entrega 2 — Inventario + render 3D (completada)
+- [x] Modal **Inventario** (`InventoryModal.tsx`) con pestañas **Racks** y **Mobiliario y equipos**: alta desde catálogo con búsqueda/filtro por categoría, edición numérica (`ObjectEditModal.tsx`), duplicar, eliminar, rotación, volumen desplazado, volumen dentro de la altura protegida y vaciado.
+- [x] `src/scene/builders/roomObjects.ts` con render procedural por categoría/huella (caja, L, cilindro y detalles por preset), sin assets externos, etiquetas CSS2D y liberación en `dispose()`.
+- [x] Capa `showObjects` en Apariencia y preferencias (`AppPreferences`, defaults, saneamiento, `RackVolScene.setAppearance`, `Viewport3D`).
+- [x] Integración en `Viewport3D`/`RackVolScene`: grupo `objectsGroup`, firma por objeto, clic en 3D para editar, selección de posición libre (`findFreeObjectSpot`) al crear/duplicar.
+- [x] Ajuste de objetos al cambiar el tamaño del recinto (`fitObjectToRoom`/`fitObjectsToRoom` en alta, edición, cambio de sala, escenarios e importación) y filas de volumen de mobiliario en la ficha (`SummaryModal`).
+- [x] Pruebas puras de ajuste, hueco libre y `showObjects` en `tests/logic.test.ts`; documentación actualizada.
 
 ### Entrega 3 — Edición 3D avanzada (pendiente)
 - [ ] Selección, arrastre con snap/guías/HUD, colisión SAT + huellas L/círculo, nudge con flechas/`Shift`, rotación `R`, duplicar y deshacer/rehacer global.

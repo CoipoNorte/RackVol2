@@ -9,7 +9,7 @@
 | `src/App.tsx` | ~1150 | Orquestador central de estado (`useWorkspaceHistory` con deshacer/rehacer global), multi-proyecto (`projects`, `currentProjectId`), carga/guardado debounced en `IndexedDB`, coordinación de modales (`ActiveModal`), simulación activa (`airflowMode`, `gasStatus`), `toasts` y manejo de escenarios/JSON. |
 | `src/types/rackvol.ts` | ~780 | Todos los tipos del dominio (`RoomObject`, `WorkspaceState` v4), límites (`ROOM_LIMITS`, `RACK_LIMITS`, `ROOM_OBJECT_LIMITS`), presets de racks, catálogo `GAS_AGENTS` (10 agentes), `LEAK_PROFILES`, `CYLINDER_SPECS`, `INTEGRITY_STANDARD_META`, `createDefault*()`. |
 | `src/data/objectCatalog.ts` | ~550 | Catálogo puro de 40+ presets de mobiliario/equipos (`OBJECT_PRESETS`, categorías, dimensiones, volumen realista, huella y color), `OBJECT_CATEGORY_META`, `getObjectPreset()` y `getObjectPresetsByCategory()`. |
-| `src/utils/objectGeometry.ts` | ~75 | Geometría/volumen puro de objetos: `computeBoundingBoxVolume`, `computeObjectDisplacedVolume`, `objectVolumeWithinHeight` y `getObjectFootprintRects` (box, L y envolvente circular). |
+| `src/utils/objectGeometry.ts` | ~320 | Geometría/volumen puro de objetos: `computeBoundingBoxVolume`, `computeObjectDisplacedVolume`, `objectVolumeWithinHeight`, `getObjectFootprintRects` (box, L y envolvente circular), `fitObjectToRoom`, `fitObjectsToRoom` y `findFreeObjectSpot`. |
 | `src/db/rackvolDb.ts` | ~860 | Persistencia `IndexedDB` (`rackvol_db`) multi-proyecto (`projects_index`, `project:<id>`), respaldo `localStorage`, respaldo en memoria y `sanitizeWorkspace()` (incluye `sanitizeRoomObjects`). |
 | `src/hooks/useMediaQuery.ts` | 23 | Hook reactivo sobre `window.matchMedia`. |
 | `src/hooks/useWorkspaceHistory.ts` | ~115 | Historial global de hasta 50 instantáneas para deshacer/rehacer (excluye cambios solo de preferencias). |
@@ -33,6 +33,7 @@
 | `src/scene/builders/rackMesh.ts` | 337 | Pool compartido de materiales y construcción por rack (cuerpo, patas, placa, flecha frontal, corona más alto, halo). |
 | `src/scene/builders/blowerDoor.ts` | 400 | Puerta *Fan Test* (marco, bastidor de aluminio, tela roja con orificio circular real, ventilador amarillo giratorio, mangueras, manómetro y zona de despeje). |
 | `src/scene/builders/annotations.ts` | 443 | Ejes `X/Y/Z`, cotas 3D/CSS2D de recinto (desde piso terminado) y rack más alto, etiqueta `Fan Test`, anillo exterior y medallones cardinales (`Sprite` con `depthTest`). |
+| `src/scene/builders/roomObjects.ts` | ~360 | Render procedural de `RoomObject` (caja, L, cilindro y detalles por preset), huella en piso, etiqueta CSS2D, firma visual y `dispose()`. |
 | `src/scene/builders/roomStructure.ts` | ~760 | Estructura del recinto: piso/cielo falso, ventanas, fugas, equipos HVAC, rejillas PRV, etiquetas CSS2D, marcadores de cota y `updateRoomStructureVisibility` (grupos `windowsGroup`, `leaksGroup`, `hvacGroup`, `prvGroup`). |
 | `src/scene/builders/inertGasSim.ts` | 667 | Simulación volumétrica en 3 fases (boquillas, envolvente GLSL con FBM, interfase, estratos y partículas). |
 | `src/scene/builders/airflowSim.ts` | 467 | Simulación de presurización (`+Pa`) y despresurización (`-Pa`) con pluma GLSL, curvas, flechas, partículas y anillos de fuga escalados por `F`. |
@@ -46,11 +47,12 @@
 | `src/components/modals/RoomClimatePanel.tsx` | ~500 | CRUD de climatización (HVAC) y PRV con validación en sala y comparativa educativa de área PRV instalada vs. requerida. |
 | `src/components/modals/DoorModal.tsx` | 286 | Mini-plano para ubicar puerta en 4 paredes, desplazamiento, tamaño y giro del ventilador (cambios en vivo). |
 | `src/components/modals/RackEditModal.tsx` | 409 | Edición individual de rack (id, medidas, presets, rotación, X/Z, duplicar, eliminar). |
-| `src/components/modals/RackListModal.tsx` | 317 | Inventario completo, alta heredando el último rack creado, presets y vaciar sala. |
+| `src/components/modals/InventoryModal.tsx` | ~560 | Modal **Inventario** con pestañas Racks y Mobiliario y equipos: alta de racks heredando el último creado, catálogo de objetos con búsqueda/filtro por categoría, totales de volumen desplazado/protegido, acciones y vaciado. Sustituye a `RackListModal`. |
+| `src/components/modals/ObjectEditModal.tsx` | ~430 | Edición numérica de un `RoomObject`: etiqueta, dimensiones, X/Z, base Y, rotación, modo/volumen, notas, duplicar/eliminar y aviso de altura protegida. |
 | `src/components/modals/LayoutModal.tsx` | 547 | 10 modalidades de ordenamiento (4 clásicas + 6 avanzadas) con mini-planos SVG, controles y botón **Deshacer**. |
 | `src/components/modals/SummaryModal.tsx` | ~460 | Ficha Fan Test completa con métricas de plenums/HVAC/PRV/advertencias, traspaso FanTestic (guía/JSON/CSV) y exportación masiva (Texto, TSV Excel, JSON, Informe técnico HTML). |
 | `src/components/modals/ProjectsModal.tsx` | ~330 | Gestión de proyectos guardados: crear, abrir, renombrar, duplicar y eliminar (con confirmación). |
-| `src/components/modals/SettingsModal.tsx` | ~1000 | Secciones de Configuración: Apariencia (tema, 9 capas, opacidad), Panel inferior, Posicionamiento, Ayuda (tooltips, pistas, bienvenida), Teclado (grupos activables, captura de teclas con detección de conflictos, restaurar) y Datos (respaldo/importación `.json`). |
+| `src/components/modals/SettingsModal.tsx` | ~1000 | Secciones de Configuración: Apariencia (tema, 10 capas, opacidad), Panel inferior, Posicionamiento, Ayuda (tooltips, pistas, bienvenida), Teclado (grupos activables, captura de teclas con detección de conflictos, restaurar) y Datos (respaldo/importación `.json`). |
 | `src/components/modals/KeyboardHelpModal.tsx` | ~135 | Ayuda rápida de atajos con bindings efectivos y marca de grupos desactivados. |
 | `src/components/modals/WelcomeHelpModal.tsx` | ~115 | Tarjeta de bienvenida con atajos seleccionados; se descarta al pulsar "Empezar" (actualiza `help.showWelcomeHelp`). |
 | `src/components/Modal.tsx` | ~125 | Contenedor modal accesible: foco inicial en el diálogo, trampa de `Tab`, cierre con `Esc`/fondo y restauración del foco previo. |
@@ -78,7 +80,7 @@
 5. **Puente React ↔ Three.js (`Viewport3D.tsx`):**
    - `RackVolScene` se instancia una sola vez al montar `Viewport3D`.
    - Los callbacks se guardan en `cbRef.current` para evitar recrear el contexto WebGL.
-   - Cambios de `room`, `door`, `racks`, `selectedRackId`, `tallestRack`, `preferences`, `airflowMode` y escenario de gas se sincronizan por `useEffect` dedicados.
+   - Cambios de `room`, `door`, `racks`, `objects`, `selectedRackId`, `tallestRack`, `preferences`, `airflowMode` y escenario de gas se sincronizan por `useEffect` dedicados. El clic en un objeto del visor abre `ObjectEditModal` (`onObjectClick`).
    - Métodos imperativos expuestos vía `forwardRef` (`Viewport3DHandle`): `startGas()`, `stopGas()`, `setCamera(preset)`.
 6. **Exclusividad entre simulaciones:** iniciar **Simular gas** desactiva `airflowMode` y viceversa (gestionado tanto en `App.tsx` como en `RackVolScene.ts`).
 

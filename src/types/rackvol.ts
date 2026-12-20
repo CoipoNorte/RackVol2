@@ -385,6 +385,8 @@ export interface AppPreferences {
   showLeaks: boolean;
   showHvac: boolean;
   showPrv: boolean;
+  /** Mostrar mobiliario y equipos modelados (`objects`). */
+  showObjects: boolean;
   // Configuración de panel inferior, ayuda, teclado y posicionamiento
   dockMetrics: Record<DockMetricId, boolean>;
   help: HelpPreferences;
@@ -985,6 +987,7 @@ export function createDefaultPreferences(): AppPreferences {
     showLeaks: true,
     showHvac: true,
     showPrv: true,
+    showObjects: true,
     dockMetrics: createDefaultDockMetrics(),
     help: {
       showTooltips: true,

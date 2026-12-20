@@ -56,6 +56,7 @@ export const SummaryModal: React.FC<SummaryModalProps> = ({
   onNotify,
 }) => {
   const { room, environment, door, racks, gasAgent, project, features } = state;
+  const objects = state.objects ?? [];
   const featureSummary = computeRoomFeatureSummary(room, features);
   const spec = getGasAgentSpec(gasAgent);
   const ftRes = computeFanTestResults(room, metrics, environment, state.fanTest, gasAgent);
@@ -93,6 +94,16 @@ export const SummaryModal: React.FC<SummaryModalProps> = ({
     { label: 'Volumen neto', display: `${fmtNum(metrics.netVolume)} m³`, copy: fmtNum(metrics.netVolume), highlight: true },
     { label: 'Volumen bruto', display: `${fmtNum(metrics.grossVolume)} m³`, copy: fmtNum(metrics.grossVolume) },
     { label: 'Volumen ocupado por racks', display: `${fmtNum(metrics.racksVolume)} m³ (${racks.length} u)`, copy: fmtNum(metrics.racksVolume) },
+    {
+      label: 'Volumen ocupado por mobiliario/equipos',
+      display: `${fmtNum(metrics.objectsVolume)} m³ (${objects.length} u)`,
+      copy: fmtNum(metrics.objectsVolume),
+    },
+    {
+      label: 'Mobiliario dentro de H. protegida',
+      display: `${fmtNum(metrics.protectedObjectsVolume)} m³`,
+      copy: fmtNum(metrics.protectedObjectsVolume),
+    },
     {
       label: 'Volumen HVAC restado',
       display: `${fmtNum(metrics.hvacVolume)} m³ (${features.hvacUnits.length} equipo${features.hvacUnits.length === 1 ? '' : 's'})`,

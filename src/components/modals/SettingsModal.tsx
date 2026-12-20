@@ -382,6 +382,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   icon: Gauge,
                   checked: preferences.showPrv,
                 },
+                {
+                  key: 'showObjects' as const,
+                  label: 'Mostrar mobiliario y equipos del recinto',
+                  icon: Layers,
+                  checked: preferences.showObjects,
+                },
               ].map((item) => {
                 const Icon = item.icon;
                 return (
@@ -409,8 +415,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               })}
 
               <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug">
-                Las capas de cielo/piso falso, ventanas, fugas, climatización y PRV permiten
-                inspeccionar la estructura del recinto sin afectar a los cálculos de volumen.
+                Las capas de cielo/piso falso, ventanas, fugas, climatización, PRV y mobiliario
+                permiten inspeccionar el recinto sin afectar a los cálculos de volumen. Ocultar
+                una capa solo cambia su visibilidad en el visor.
               </p>
 
               <div className="pt-2 border-t border-slate-200 dark:border-slate-700 space-y-1">

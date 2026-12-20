@@ -5,8 +5,9 @@ import { KeyboardHelpModal } from './components/modals/KeyboardHelpModal';
 import { WelcomeHelpModal } from './components/modals/WelcomeHelpModal';
 import { LayoutModal } from './components/modals/LayoutModal';
 import { ProjectsModal } from './components/modals/ProjectsModal';
+import { InventoryModal } from './components/modals/InventoryModal';
+import { ObjectEditModal } from './components/modals/ObjectEditModal';
 import { RackEditModal } from './components/modals/RackEditModal';
-import { RackListModal } from './components/modals/RackListModal';
 import { RoomModal } from './components/modals/RoomModal';
 import { SettingsModal } from './components/modals/SettingsModal';
 import { SimulatorModal, SimulatorTab } from './components/modals/SimulatorModal';
@@ -40,9 +41,12 @@ import {
   ProjectMetadata,
   RackDimensions,
   RackItem,
+  ROOM_OBJECT_LIMITS,
   RoomConfig,
   RoomFeaturesConfig,
+  RoomObject,
 } from './types/rackvol';
+import { getObjectPreset } from './data/objectCatalog';
 import { TrainingScenario } from './data/trainingData';
 import { useGlobalShortcuts } from './hooks/useGlobalShortcuts';
 import { useWorkspaceHistory } from './hooks/useWorkspaceHistory';
@@ -59,6 +63,11 @@ import {
 } from './utils/projects';
 import { computeFanTestResults } from './utils/physics';
 import { adjustOpeningsToDoor } from './utils/roomFeatures';
+import {
+  findFreeObjectSpot,
+  fitObjectToRoom,
+  fitObjectsToRoom,
+} from './utils/objectGeometry';
 import {
   arrangeRacks,
   clampDoorToRoom,
@@ -80,7 +89,8 @@ type ActiveModal =
   | { type: 'settings' }
   | { type: 'projects' }
   | { type: 'help' }
-  | { type: 'editRack'; rackId: string };
+  | { type: 'editRack'; rackId: string }
+  | { type: 'editObject'; objectId: string };
 
 interface ToastState {
   id: number;
@@ -243,6 +253,11 @@ export function App() {
     return workspace.racks.find((r) => r.id === activeModal.rackId) ?? null;
   }, [activeModal, workspace.racks]);
 
+  const editingObject = useMemo(() => {
+    if (activeModal?.type !== 'editObject') return null;
+    return workspace.objects.find((o) => o.id === activeModal.objectId) ?? null;
+  }, [activeModal, workspace.objects]);
+
   const effectiveNextTemplate = useMemo<RackDimensions>(() => {
     if (workspace.racks.length === 0) return { ...DEFAULT_RACK_TEMPLATE };
     return { ...workspace.lastRackTemplate };
@@ -264,15 +279,19 @@ export function App() {
       setWorkspace((prev) => {
         const nextDoor = clampDoorToRoom(prev.door, nextRoom);
         const fitted = fitRacksToRoom(prev.racks, nextRoom, nextDoor);
+        const fittedObjects = fitObjectsToRoom(prev.objects, nextRoom);
         const safeFeatures = adjustOpeningsToDoor(nextFeatures, nextRoom, nextDoor);
         if (fitted.overflowCount > 0) {
           showToast(
             `Recinto guardado. ${fitted.overflowCount} rack(s) requieren revisar espacio o medidas.`,
             'warning'
           );
-        } else if (fitted.adjustedCount > 0) {
+        } else if (fitted.adjustedCount > 0 || fittedObjects.adjustedCount > 0) {
+          const parts: string[] = [];
+          if (fitted.adjustedCount > 0) parts.push(`${fitted.adjustedCount} rack(s)`);
+          if (fittedObjects.adjustedCount > 0) parts.push(`${fittedObjects.adjustedCount} objeto(s)`);
           showToast(
-            `Recinto guardado y ${fitted.adjustedCount} rack(s) reacomodados sin colisiones.`,
+            `Recinto guardado y ${parts.join(' + ')} reacomodados al nuevo tamaño.`,
             'info'
           );
         } else {
@@ -286,6 +305,7 @@ export function App() {
           environment: nextEnv,
           door: nextDoor,
           racks: fitted.racks,
+          objects: fittedObjects.objects,
           features: safeFeatures,
           gasAgent: nextAgent,
           fanTest: spec
@@ -371,6 +391,9 @@ export function App() {
         const nextRoom = scenario.apply.roomPatch
           ? { ...prev.room, ...scenario.apply.roomPatch }
           : prev.room;
+        const nextObjects = scenario.apply.roomPatch
+          ? fitObjectsToRoom(prev.objects, nextRoom).objects
+          : prev.objects;
         const nextEnv = scenario.apply.envPatch
           ? { ...prev.environment, ...scenario.apply.envPatch }
           : prev.environment;
@@ -386,6 +409,7 @@ export function App() {
         return {
           ...prev,
           room: nextRoom,
+          objects: nextObjects,
           environment: nextEnv,
           gasAgent: scenario.apply.gasAgent,
           fanTest: { ...baseFt, readings },
@@ -554,6 +578,162 @@ export function App() {
     }));
     setSelectedRackId(null);
     showToast('Todos los racks fueron eliminados. El próximo usará medidas estándar 42U.', 'info');
+  }, [showToast]);
+
+  const handleAddObject = useCallback(
+    (presetId: string) => {
+      const prev = latestWorkspaceRef.current;
+      const preset = getObjectPreset(presetId);
+      if (!preset) {
+        showToast('El preset seleccionado no existe en el catálogo.', 'warning');
+        return;
+      }
+      if (prev.objects.length >= ROOM_OBJECT_LIMITS.maxItems) {
+        showToast(
+          `Se alcanzó el máximo de ${ROOM_OBJECT_LIMITS.maxItems} objetos en el recinto.`,
+          'warning'
+        );
+        return;
+      }
+      const samePresetCount = prev.objects.filter((o) => o.presetId === presetId).length;
+      const suffix = samePresetCount > 0 ? ` ${samePresetCount + 1}` : '';
+      const label = `${preset.name}${suffix}`.slice(0, ROOM_OBJECT_LIMITS.maxLabel);
+      const id = `obj-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+      const base = fitObjectToRoom(
+        {
+          id,
+          presetId: preset.id,
+          label,
+          category: preset.category,
+          width: preset.width,
+          depth: preset.depth,
+          height: preset.height,
+          x: prev.room.width / 2,
+          z: prev.room.length / 2,
+          rotation: 0,
+          elevation: 0,
+          footprint: preset.footprint,
+          volumeMode: preset.volumeMode,
+          volumeM3: preset.displacedVolumeM3,
+        },
+        prev.room
+      );
+      const spot = findFreeObjectSpot(base, prev.objects, prev.racks, prev.room);
+      if (!spot.free) {
+        showToast(
+          `No hay hueco libre en el recinto para colocar ${preset.name}. Amplía la sala o libera espacio.`,
+          'warning'
+        );
+        return;
+      }
+      const newObject: RoomObject = fitObjectToRoom(
+        { ...base, x: spot.x, z: spot.z, rotation: spot.rotation },
+        prev.room
+      );
+      setWorkspace({
+        ...prev,
+        objects: [...prev.objects, newObject],
+      });
+      showToast(
+        `${newObject.label} agregado (${fmtNum(newObject.width)}×${fmtNum(newObject.depth)}×${fmtNum(newObject.height)} m · ${fmtNum(preset.displacedVolumeM3, 2)} m³)`,
+        'success'
+      );
+    },
+    [showToast]
+  );
+
+  const handleSaveObject = useCallback(
+    (updated: RoomObject): { ok: boolean; error?: string } => {
+      const prev = latestWorkspaceRef.current;
+      const fitted = fitObjectToRoom(updated, prev.room);
+      setWorkspace({
+        ...prev,
+        objects: prev.objects.map((o) => (o.id === updated.id ? fitted : o)),
+      });
+      showToast(`${fitted.label} actualizado.`, 'success');
+      return { ok: true };
+    },
+    [showToast]
+  );
+
+  const handleRotateObject = useCallback(
+    (objectId: string, deltaDeg: number) => {
+      const prev = latestWorkspaceRef.current;
+      const target = prev.objects.find((o) => o.id === objectId);
+      if (!target) return;
+      const candidate = fitObjectToRoom(
+        {
+          ...target,
+          rotation: normalizeAngle(target.rotation + deltaDeg),
+        },
+        prev.room
+      );
+      setWorkspace({
+        ...prev,
+        objects: prev.objects.map((o) => (o.id === objectId ? candidate : o)),
+      });
+    },
+    []
+  );
+
+  const handleDuplicateObject = useCallback(
+    (objectId: string) => {
+      const prev = latestWorkspaceRef.current;
+      const source = prev.objects.find((o) => o.id === objectId);
+      if (!source) return;
+      if (prev.objects.length >= ROOM_OBJECT_LIMITS.maxItems) {
+        showToast(
+          `Se alcanzó el máximo de ${ROOM_OBJECT_LIMITS.maxItems} objetos en el recinto.`,
+          'warning'
+        );
+        return;
+      }
+      const spot = findFreeObjectSpot(source, prev.objects, prev.racks, prev.room);
+      if (!spot.free) {
+        showToast(
+          `No hay hueco libre para duplicar ${source.label}. Amplía la sala o libera espacio.`,
+          'warning'
+        );
+        return;
+      }
+      const id = `obj-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+      const copy: RoomObject = fitObjectToRoom(
+        {
+          ...source,
+          id,
+          label: `${source.label} (copia)`.slice(0, ROOM_OBJECT_LIMITS.maxLabel),
+          x: spot.x,
+          z: spot.z,
+          rotation: spot.rotation,
+        },
+        prev.room
+      );
+      setWorkspace({
+        ...prev,
+        objects: [...prev.objects, copy],
+      });
+      showToast(`${copy.label} agregado.`, 'success');
+    },
+    [showToast]
+  );
+
+  const handleDeleteObject = useCallback(
+    (objectId: string) => {
+      setWorkspace((prev) => {
+        const removed = prev.objects.find((o) => o.id === objectId);
+        if (removed) showToast(`${removed.label} eliminado.`, 'info');
+        return {
+          ...prev,
+          objects: prev.objects.filter((o) => o.id !== objectId),
+        };
+      });
+    },
+    [showToast]
+  );
+
+  const handleClearAllObjects = useCallback(() => {
+    setWorkspace((prev) => ({ ...prev, objects: [] }));
+    showToast('Todo el mobiliario y los equipos fueron eliminados.', 'info');
   }, [showToast]);
 
   const handleApplyLayout = useCallback(
@@ -858,7 +1038,10 @@ export function App() {
   });
 
   const activeTool: ActiveToolId =
-    activeModal === null || activeModal.type === 'editRack' || activeModal.type === 'help'
+    activeModal === null ||
+    activeModal.type === 'editRack' ||
+    activeModal.type === 'editObject' ||
+    activeModal.type === 'help'
       ? null
       : activeModal.type === 'simulator'
         ? activeModal.tab
@@ -869,6 +1052,7 @@ export function App() {
       {/* Barra superior en carrusel: solo funcionalidades (sin nombre del proyecto) */}
       <TopBar
         rackCount={workspace.racks.length}
+        objectCount={workspace.objects.length}
         nextTemplate={effectiveNextTemplate}
         gasAgent={workspace.gasAgent}
         gasPhase={gasStatus.phase}
@@ -908,6 +1092,7 @@ export function App() {
         room={workspace.room}
         door={workspace.door}
         racks={workspace.racks}
+        objects={workspace.objects}
         selectedRack={selectedRack}
         tallestRack={metrics.tallestRack}
         tallestTiedCount={metrics.tallestTiedCount}
@@ -948,6 +1133,7 @@ export function App() {
           if (selectedRackId) handleDuplicateRack(selectedRackId);
         }}
         onDoorClick={() => setActiveModal({ type: 'door' })}
+        onObjectClick={(objectId) => setActiveModal({ type: 'editObject', objectId })}
         onGasStatus={setGasStatus}
       />
 
@@ -1016,10 +1202,22 @@ export function App() {
         onCopied={handleCopied}
       />
 
-      <RackListModal
+      <ObjectEditModal
+        object={editingObject}
+        room={workspace.room}
+        onClose={() => setActiveModal(null)}
+        onSave={handleSaveObject}
+        onDuplicate={handleDuplicateObject}
+        onDelete={handleDeleteObject}
+        onCopied={handleCopied}
+      />
+
+      <InventoryModal
         open={activeModal?.type === 'racks'}
         racks={workspace.racks}
+        objects={workspace.objects}
         room={workspace.room}
+        protectedHeight={metrics.effectiveProtectedHeight}
         nextTemplate={effectiveNextTemplate}
         lastCreatedRackId={workspace.lastCreatedRackId}
         tallestRackId={metrics.tallestRack?.id ?? null}
@@ -1032,7 +1230,13 @@ export function App() {
         onRotateRack={handleRotateRack}
         onDuplicateRack={handleDuplicateRack}
         onDeleteRack={handleDeleteRack}
-        onClearAll={handleClearAllRacks}
+        onClearAllRacks={handleClearAllRacks}
+        onAddObject={handleAddObject}
+        onEditObject={(objectId) => setActiveModal({ type: 'editObject', objectId })}
+        onRotateObject={handleRotateObject}
+        onDuplicateObject={handleDuplicateObject}
+        onDeleteObject={handleDeleteObject}
+        onClearAllObjects={handleClearAllObjects}
       />
 
       <LayoutModal

@@ -27,6 +27,7 @@ import {
   RackItem,
   RoomConfig,
   RoomFeaturesConfig,
+  RoomObject,
 } from '../types/rackvol';
 import { fmtNum } from '../utils/calculations';
 import { cn } from '../utils/cn';
@@ -44,6 +45,7 @@ interface Viewport3DProps {
   room: RoomConfig;
   door: DoorConfig;
   racks: RackItem[];
+  objects: RoomObject[];
   selectedRack: RackItem | null;
   tallestRack: RackItem | null;
   tallestTiedCount: number;
@@ -70,6 +72,7 @@ interface Viewport3DProps {
   onEditSelected: () => void;
   onDuplicateSelected: () => void;
   onDoorClick: () => void;
+  onObjectClick?: (objectId: string) => void;
   onGasStatus: (status: GasSimStatus) => void;
 }
 
@@ -79,6 +82,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
       room,
       door,
       racks,
+      objects,
       selectedRack,
       tallestRack,
       tallestTiedCount,
@@ -105,6 +109,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
       onEditSelected,
       onDuplicateSelected,
       onDoorClick,
+      onObjectClick,
       onGasStatus,
     },
     ref
@@ -119,6 +124,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
       onRackSelect,
       onRackMoveEnd,
       onDoorClick,
+      onObjectClick,
       onGasStatus,
     });
     cbRef.current = {
@@ -126,6 +132,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
       onRackSelect,
       onRackMoveEnd,
       onDoorClick,
+      onObjectClick,
       onGasStatus,
     };
 
@@ -138,6 +145,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
         onRackMoveEnd: (id, x, z) => cbRef.current.onRackMoveEnd(id, x, z),
         onRackDrag: (info) => setDragInfo(info),
         onDoorClick: () => cbRef.current.onDoorClick(),
+        onObjectClick: (id) => cbRef.current.onObjectClick?.(id),
         onGasStatus: (s) => cbRef.current.onGasStatus(s),
       });
       sceneRef.current = scene;
@@ -156,9 +164,10 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
         selectedRack?.id ?? null,
         tallestRack,
         tallestTiedCount,
-        features
+        features,
+        objects
       );
-    }, [room, door, racks, selectedRack?.id, tallestRack, tallestTiedCount, features]);
+    }, [room, door, racks, objects, selectedRack?.id, tallestRack, tallestTiedCount, features]);
 
     useEffect(() => {
       sceneRef.current?.setAnnotationsVisible(preferences.showAnnotations);
@@ -188,6 +197,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
         showLeaks: preferences.showLeaks,
         showHvac: preferences.showHvac,
         showPrv: preferences.showPrv,
+        showObjects: preferences.showObjects,
       });
     }, [
       preferences.theme,
@@ -200,6 +210,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
       preferences.showLeaks,
       preferences.showHvac,
       preferences.showPrv,
+      preferences.showObjects,
     ]);
 
     useEffect(() => {

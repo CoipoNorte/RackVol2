@@ -11,6 +11,7 @@ import {
   RackItem,
   RoomConfig,
   RoomFeaturesConfig,
+  RoomObject,
   ThemeMode,
   WallSide,
 } from '../types/rackvol';
@@ -37,6 +38,11 @@ import {
   RackMaterialPool,
   RackVisual,
 } from './builders/rackMesh';
+import {
+  buildObjectVisual,
+  getObjectVisualSignature,
+  ObjectVisual,
+} from './builders/roomObjects';
 import {
   buildRoomStructure,
   RoomStructureMeshes,
@@ -69,6 +75,7 @@ export interface SceneCallbacks {
   onRackDrag?: (info: RackDragInfo | null) => void;
   onDoorClick: () => void;
   onGasStatus: (status: GasSimStatus) => void;
+  onObjectClick?: (objectId: string) => void;
 }
 
 export type CameraPreset = 'iso' | 'top';
@@ -120,6 +127,8 @@ export class RackVolScene {
   private doorRig: BlowerDoorRig | null = null;
   private racksGroup = new THREE.Group();
   private rackVisuals = new Map<string, RackVisual>();
+  private objectsGroup = new THREE.Group();
+  private objectVisuals = new Map<string, ObjectVisual>();
 
   private roomAnnotations: DisposableGroup | null = null;
   private tallestAnnotation: DisposableGroup | null = null;
@@ -141,6 +150,7 @@ export class RackVolScene {
   private features: RoomFeaturesConfig = createDefaultRoomFeatures();
   private structureSummary: RoomFeatureSummary | null = null;
   private racks: RackItem[] = [];
+  private objects: RoomObject[] = [];
   private selectedRackId: string | null = null;
   private hoveredRackId: string | null = null;
   private tallestRackId: string | null = null;
@@ -154,6 +164,7 @@ export class RackVolScene {
   private showLeaks = true;
   private showHvac = true;
   private showPrv = true;
+  private showObjects = true;
 
   // Estructura del recinto (cielo falso, piso falso)
   private roomStructure: RoomStructureMeshes | null = null;
@@ -172,6 +183,7 @@ export class RackVolScene {
   private hitPoint = new THREE.Vector3();
   private dragState: DragState | null = null;
   private doorPointerDown: { x: number; y: number; id: number } | null = null;
+  private objectPointerDown: { x: number; y: number; id: number; objectId: string } | null = null;
   private bgPointerDown: { x: number; y: number; id: number } | null = null;
 
   // Transición suave de cámara
@@ -360,6 +372,7 @@ export class RackVolScene {
 
     this.scene.add(this.roomGroup);
     this.scene.add(this.racksGroup);
+    this.scene.add(this.objectsGroup);
 
     // Guías de alineación durante arrastre (líneas en el piso terminado)
     const guideGeo = new THREE.BufferGeometry();
@@ -415,7 +428,8 @@ export class RackVolScene {
     selectedRackId: string | null,
     tallestRack: RackItem | null,
     tallestTiedCount: number,
-    features?: RoomFeaturesConfig
+    features?: RoomFeaturesConfig,
+    objects: RoomObject[] = []
   ): void {
     const prevRoom = this.room;
     this.room = { ...room };
@@ -426,6 +440,7 @@ export class RackVolScene {
     this.structureSummary = computeRoomFeatureSummary(this.room, this.features);
     this.floorPlane.constant = -this.structureSummary.finishedFloorY;
     this.racks = racks;
+    this.objects = objects;
     this.selectedRackId = selectedRackId;
     this.tallestRackId = tallestRack?.id ?? null;
     this.tallestTiedCount = tallestTiedCount;
@@ -463,6 +478,7 @@ export class RackVolScene {
     }
 
     this.syncRacks();
+    this.syncObjects();
     this.syncTallestAnnotation(tallestRack, tallestTiedCount);
   }
 
@@ -484,6 +500,7 @@ export class RackVolScene {
     showLeaks: boolean;
     showHvac: boolean;
     showPrv: boolean;
+    showObjects: boolean;
   }): void {
     const themeChanged = opts.theme !== this.theme;
     this.theme = opts.theme;
@@ -496,6 +513,8 @@ export class RackVolScene {
     this.showLeaks = opts.showLeaks;
     this.showHvac = opts.showHvac;
     this.showPrv = opts.showPrv;
+    this.showObjects = opts.showObjects;
+    this.objectsGroup.visible = opts.showObjects;
 
     const isDark = opts.theme === 'dark';
     const bgHex = isDark ? '#0b1220' : '#e4ebf2';
@@ -576,6 +595,7 @@ export class RackVolScene {
     // Reconstruir estructura si cambió el tema (colores de materiales)
     if (themeChanged) {
       this.rebuildRoomStructure(this.features);
+      this.syncObjects();
     }
   }
 
@@ -1182,6 +1202,37 @@ export class RackVolScene {
     }
   }
 
+  private syncObjects(): void {
+    const activeIds = new Set(this.objects.map((o) => o.id));
+
+    for (const [id, vis] of this.objectVisuals.entries()) {
+      if (!activeIds.has(id)) {
+        this.objectsGroup.remove(vis.group);
+        vis.dispose();
+        this.objectVisuals.delete(id);
+      }
+    }
+
+    const baseY = this.structureSummary?.finishedFloorY ?? 0;
+    const isDark = this.theme === 'dark';
+
+    for (const obj of this.objects) {
+      const sig = getObjectVisualSignature(obj, isDark);
+      let vis = this.objectVisuals.get(obj.id);
+      if (!vis || vis.signature !== sig) {
+        if (vis) {
+          this.objectsGroup.remove(vis.group);
+          vis.dispose();
+        }
+        vis = buildObjectVisual(obj, isDark);
+        this.objectVisuals.set(obj.id, vis);
+        this.objectsGroup.add(vis.group);
+      }
+      vis.group.position.set(obj.x, baseY + obj.elevation, obj.z);
+      vis.group.rotation.y = THREE.MathUtils.degToRad(obj.rotation);
+    }
+  }
+
   private syncTallestAnnotation(tallest: RackItem | null, tiedCount: number): void {
     const baseY = this.structureSummary?.finishedFloorY ?? 0;
     const effectiveHp =
@@ -1226,6 +1277,22 @@ export class RackVolScene {
       let cur: THREE.Object3D | null = h.object;
       while (cur) {
         if (typeof cur.userData.rackId === 'string') return cur.userData.rackId;
+        cur = cur.parent;
+      }
+    }
+    return null;
+  }
+
+  private pickObjectId(e: PointerEvent): string | null {
+    if (!this.showObjects) return null;
+    this.updatePointerNdc(e);
+    this.raycaster.setFromCamera(this.pointerNdc, this.camera);
+    const hits = this.raycaster.intersectObjects(this.objectsGroup.children, true);
+    for (const h of hits) {
+      if (h.object.userData.ignoreRaycast) continue;
+      let cur: THREE.Object3D | null = h.object;
+      while (cur) {
+        if (typeof cur.userData.objectId === 'string') return cur.userData.objectId;
         cur = cur.parent;
       }
     }
@@ -1279,6 +1346,17 @@ export class RackVolScene {
       };
       this.controls.enabled = false;
       this.renderer.domElement.style.cursor = 'grabbing';
+      return;
+    }
+
+    const objectId = this.pickObjectId(e);
+    if (objectId) {
+      this.objectPointerDown = {
+        x: e.clientX,
+        y: e.clientY,
+        id: e.pointerId,
+        objectId,
+      };
       return;
     }
 
@@ -1408,6 +1486,19 @@ export class RackVolScene {
       return;
     }
 
+    if (this.objectPointerDown && e.pointerId === this.objectPointerDown.id) {
+      const moved = Math.hypot(
+        e.clientX - this.objectPointerDown.x,
+        e.clientY - this.objectPointerDown.y
+      );
+      const objectId = this.objectPointerDown.objectId;
+      this.objectPointerDown = null;
+      if (moved < 6) {
+        this.callbacks.onObjectClick?.(objectId);
+      }
+      return;
+    }
+
     if (this.doorPointerDown && e.pointerId === this.doorPointerDown.id) {
       const moved = Math.hypot(e.clientX - this.doorPointerDown.x, e.clientY - this.doorPointerDown.y);
       this.doorPointerDown = null;
@@ -1513,6 +1604,8 @@ export class RackVolScene {
 
     for (const vis of this.rackVisuals.values()) vis.dispose();
     this.rackVisuals.clear();
+    for (const vis of this.objectVisuals.values()) vis.dispose();
+    this.objectVisuals.clear();
 
     this.doorRig?.dispose();
     this.roomAnnotations?.dispose();

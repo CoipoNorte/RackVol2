@@ -43,6 +43,7 @@ import {
 import { getObjectPreset, OBJECT_CATEGORIES } from '../data/objectCatalog';
 import { clampDoorToRoom, normalizeAngle } from '../utils/rackLayout';
 import { clampHvacUnitToRoom } from '../utils/roomFeatures';
+import { fitObjectToRoom } from '../utils/objectGeometry';
 import {
   ProjectSummary,
   sanitizeProjectName,
@@ -440,7 +441,7 @@ function sanitizeRoomObjects(raw: unknown, room: RoomConfig): RoomObject[] {
       if (rawNotes) {
         object.notes = rawNotes.slice(0, ROOM_OBJECT_LIMITS.maxNotes);
       }
-      return object;
+      return fitObjectToRoom(object, room);
     });
 }
 
@@ -602,6 +603,7 @@ export function sanitizeWorkspace(raw: unknown): WorkspaceState {
     showLeaks: boolOr(pRaw.showLeaks, defPref.showLeaks),
     showHvac: boolOr(pRaw.showHvac, defPref.showHvac),
     showPrv: boolOr(pRaw.showPrv, defPref.showPrv),
+    showObjects: boolOr(pRaw.showObjects, defPref.showObjects),
     dockMetrics,
     help: {
       showTooltips: boolOr(helpRaw.showTooltips, defPref.help.showTooltips),

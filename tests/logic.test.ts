@@ -15,6 +15,9 @@ import {
 } from '../src/data/objectCatalog';
 import {
   computeObjectDisplacedVolume,
+  findFreeObjectSpot,
+  fitObjectToRoom,
+  fitObjectsToRoom,
   getObjectFootprintRects,
   objectVolumeWithinHeight,
 } from '../src/utils/objectGeometry';
@@ -773,10 +776,11 @@ test('entrega 1: catálogo de objetos, volumen en métricas, persistencia v4 y r
   near(deskObj.depth, 0.6);
   near(deskObj.height, 0.75);
   near(deskObj.volumeM3, 0.08);
-  near(deskObj.x, 4);
-  near(deskObj.z, 0);
+  // Ajuste a la sala: el objeto rotado queda dentro y con base sobre el piso terminado.
+  near(deskObj.x, 3.66);
+  near(deskObj.z, 0.64);
   near(deskObj.rotation, 90);
-  near(deskObj.elevation, 3);
+  near(deskObj.elevation, 2.25);
   assert.equal(deskObj.notes, 'Nota de campo');
 
   const solidObj = clean.objects[1];
@@ -796,9 +800,9 @@ test('entrega 1: catálogo de objetos, volumen en métricas, persistencia v4 y r
   assert.equal(unknownObj.footprint, 'box');
   assert.equal(unknownObj.volumeMode, 'solid');
   near(unknownObj.width, 0.05);
-  near(unknownObj.depth, 5);
+  near(unknownObj.depth, 4.92);
   near(unknownObj.height, 0.02);
-  near(unknownObj.volumeM3, 0.05 * 5 * 0.02);
+  near(unknownObj.volumeM3, 0.05 * 4.92 * 0.02);
 
   // Volumen en métricas: objetos restan del neto y del neto protegido según elevación.
   const room = { name: 'Oficina', width: 4, length: 5, height: 3, protectedHeight: 2 };
@@ -905,4 +909,108 @@ test('entrega 1: catálogo de objetos, volumen en métricas, persistencia v4 y r
   assert.match(html, /Mobiliario y equipos del recinto \(1\)/);
   assert.match(html, /Escritorio &lt;b&gt;1&lt;\/b&gt;/);
   assert.match(html, /Resumen por categoría: Oficina: 1 u/);
+});
+
+
+test('entrega 2: ajuste de objetos al recinto, hueco libre y capa showObjects', () => {
+  const room = { name: 'Sala', width: 3, length: 4, height: 2.6, protectedHeight: 2.0 };
+  const base: RoomObject = {
+    id: 'o1',
+    presetId: 'escritorio-individual',
+    label: 'Escritorio',
+    category: 'oficina',
+    width: 1.2,
+    depth: 0.6,
+    height: 0.75,
+    x: 99,
+    z: -4,
+    rotation: 450,
+    elevation: 99,
+    footprint: 'box',
+    volumeMode: 'solid',
+    volumeM3: 0,
+  };
+
+  const fitted = fitObjectToRoom(base, room);
+  near(fitted.width, 1.2);
+  near(fitted.depth, 0.6);
+  near(fitted.height, 0.75);
+  near(fitted.rotation, 90);
+  near(fitted.elevation, 2.6 - 0.75);
+  // Rotado 90°: semiejes (depth/2, width/2) = (0.3, 0.6)
+  near(fitted.x, 3 - 0.04 - 0.3);
+  near(fitted.z, 0.04 + 0.6);
+  near(fitted.volumeM3, 1.2 * 0.6 * 0.75);
+
+  // Redimensionar el recinto más pequeño reajusta dimensiones/posición.
+  const small = { name: 'Small', width: 2, length: 2.5, height: 2.2, protectedHeight: 2.0 };
+  const resized = fitObjectsToRoom([base, { ...base, id: 'o2', x: 1, z: 1, rotation: 0 }], small);
+  assert.equal(resized.objects.length, 2);
+  assert.ok(resized.adjustedCount >= 1);
+  for (const obj of resized.objects) {
+    assert.ok(obj.x > 0 && obj.x < small.width, `${obj.id} x dentro`);
+    assert.ok(obj.z > 0 && obj.z < small.length, `${obj.id} z dentro`);
+    assert.ok(obj.elevation >= 0 && obj.elevation + obj.height <= small.height + 1e-6);
+  }
+  // Objeto que ya cabe no se modifica innecesariamente.
+  const already = fitObjectToRoom(
+    {
+      ...base,
+      x: 1.5,
+      z: 2,
+      rotation: 0,
+      elevation: 0,
+      volumeMode: 'preset',
+      volumeM3: 0.08,
+    },
+    room
+  );
+  const unchanged = fitObjectsToRoom([already], room);
+  assert.equal(unchanged.adjustedCount, 0);
+  assert.equal(unchanged.objects[0], already);
+
+  // Hueco libre evita solapar un rack existente.
+  const rack = {
+    id: 'r1',
+    label: 'R-01',
+    width: 0.6,
+    depth: 1.0,
+    height: 2.0,
+    x: 0.44,
+    z: 0.62,
+    rotation: 0,
+  };
+  const spot = findFreeObjectSpot(
+    { width: 0.8, depth: 0.5, rotation: 0 },
+    [],
+    [rack],
+    room
+  );
+  assert.equal(spot.free, true);
+  const overlapX = Math.abs(spot.x - rack.x) < 0.8 / 2 + 0.6 / 2 + 0.05;
+  const overlapZ = Math.abs(spot.z - rack.z) < 0.5 / 2 + 1.0 / 2 + 0.05;
+  assert.ok(!(overlapX && overlapZ), 'el hueco elegido no debe solapar el rack');
+
+  // Hueco imposible: cae al centro ajustado con free=false.
+  const tiny = findFreeObjectSpot(
+    { width: 2.9, depth: 3.9, rotation: 0 },
+    [],
+    [rack],
+    room
+  );
+  assert.equal(tiny.free, false);
+
+  // Capa showObjects: default true y se conserva/fuerza boolean al sanear.
+  const baseWs = createDefaultWorkspace();
+  assert.equal(baseWs.preferences.showObjects, true);
+  const hidden = sanitizeWorkspace({
+    ...baseWs,
+    preferences: { ...baseWs.preferences, showObjects: false },
+  });
+  assert.equal(hidden.preferences.showObjects, false);
+  const coerced = sanitizeWorkspace({
+    ...baseWs,
+    preferences: { ...baseWs.preferences, showObjects: 'no' },
+  });
+  assert.equal(coerced.preferences.showObjects, true);
 });
