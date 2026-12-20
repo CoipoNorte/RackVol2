@@ -53,13 +53,13 @@ interface WorkspaceState {
 - `raisedFloor`: `{ enabled, plenumHeight, includePlenumVolume }`.
 - `windows[]`: `{ id, label, wall, offset, width, height, sillHeight }`.
 - `leaks[]`: `{ id, label, surface: 'wall'|'ceiling'|'floor', wall, offset, height, areaCm2, side: 'lower'|'upper', notes }` (`notes` es comentario libre de hasta 160 caracteres; en techo/piso `offset` es el desplazamiento X desde el centro y `wall` queda `null`).
-- `hvacUnits[]`: `{ id, label, kind, width, depth, height, x, z, rotation, mount, subtractVolume }`.
+- `hvacUnits[]`: `{ id, label, kind, width, depth, height, x, z, rotation, mount, mountHeight, subtractVolume }` (`mountHeight` es la altura del centro sobre el piso terminado, acotada a `room.height`; `x`/`z` se reubican dentro del recinto según la huella girada).
 - `prvs[]`: `{ id, label, mount: 'wall'|'ceiling', wall, offset, height, areaCm2, count, openPressurePa }`.
 - Agregados derivados en `src/utils/roomFeatures.ts` (`computeRoomFeatureSummary`): alturas de piso/cielo, volúmenes de plenums, área de ventanas, totales de fugas y fracción inferior propuesta, volumen HVAC y área PRV instalada.
-- El cielo falso se mide desde el piso terminado; `sanitizeRoomFeatures` acota el plenum del piso y luego el cielo falso a la altura disponible, y `RoomMetrics` expone `finishedFloorY`, `ceilingBottomY`, `usableHeight`, `usableVolume`, `effectiveProtectedHeight`, volúmenes de plenums e `includedPlenumVolume`.
+- El cielo falso se mide desde el piso terminado; `sanitizeRoomFeatures` acota el plenum del piso y luego el cielo falso a la altura disponible, reubica ventanas/fugas y equipos HVAC dentro del recinto, y `RoomMetrics` expone `finishedFloorY`, `ceilingBottomY`, `usableHeight`, `usableVolume`, `effectiveProtectedHeight`, volúmenes de plenums e `includedPlenumVolume`, además de `hvacVolume` (restado del neto) y `prvInstalledAreaCm2`.
 
 ### `AppPreferences` (v3)
-- Capas: `showAnnotations`, `showGrid`, `showNozzles`, `glassOpacityScale`, `showFalseCeiling`, `showRaisedFloor`, `showWindows`, `showLeaks`, `showHvac`, `showPrv`. La UI de Configuración muestra las capas implementadas: cotas, grilla, boquillas, cielo falso, piso falso, ventanas y fugas; `showHvac` y `showPrv` quedan reservadas para el segmento 6.
+- Capas: `showAnnotations`, `showGrid`, `showNozzles`, `glassOpacityScale`, `showFalseCeiling`, `showRaisedFloor`, `showWindows`, `showLeaks`, `showHvac`, `showPrv`. La UI de Configuración muestra todas las capas implementadas: cotas, grilla, boquillas, cielo falso, piso falso, ventanas, fugas, HVAC y PRV.
 - `dockMetrics`: `Record<DockMetricId, boolean>` con las 12 métricas del panel inferior; por defecto todas visibles. Si todas están ocultas, el dock muestra un aviso con acceso a Configuración.
 - `help`: `{ showTooltips, showShortcutHints, showWelcomeHelp }`.
 - `keyboard`: `{ enabled, bindings }` (`bindings` acotado a 48 entradas; se descartan claves peligrosas como `__proto__`).

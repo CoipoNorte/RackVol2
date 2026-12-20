@@ -36,6 +36,7 @@ import {
   WorkspaceState,
 } from '../types/rackvol';
 import { clampDoorToRoom, normalizeAngle } from '../utils/rackLayout';
+import { clampHvacUnitToRoom } from '../utils/roomFeatures';
 
 const DB_NAME = 'rackvol_db';
 const DB_VERSION = 1;
@@ -263,9 +264,11 @@ function sanitizeRoomFeatures(
         z: clampNum(item.z, 0, room.length, room.length / 2),
         rotation: normalizeAngle(clampNum(item.rotation, -3600, 3600, 0)),
         mount,
+        mountHeight: clampNum(item.mountHeight, 0, room.height, Math.min(1.8, room.height)),
         subtractVolume: boolOr(item.subtractVolume, false),
       };
-    });
+    })
+    .map((unit) => clampHvacUnitToRoom(unit, room));
 
   const prvUsed = new Set<string>();
   const rawPrvs: unknown[] = Array.isArray(f.prvs) ? (f.prvs as unknown[]) : [];

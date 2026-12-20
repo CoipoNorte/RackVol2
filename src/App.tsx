@@ -43,6 +43,7 @@ import { useGlobalShortcuts } from './hooks/useGlobalShortcuts';
 import { computeRoomMetrics, fmtNum, roundTo } from './utils/calculations';
 import { cn } from './utils/cn';
 import { simulateFanTestReadings } from './utils/fanTestAnalysis';
+import { computeVentingEstimate } from './utils/ventingModel';
 import { computeFanTestResults } from './utils/physics';
 import { adjustOpeningsToDoor } from './utils/roomFeatures';
 import {
@@ -171,6 +172,19 @@ export function App() {
         workspace.gasAgent
       ),
     [workspace.room, metrics, workspace.environment, workspace.fanTest, workspace.gasAgent]
+  );
+
+  const venting = useMemo(
+    () =>
+      computeVentingEstimate(
+        metrics,
+        workspace.environment,
+        workspace.fanTest,
+        workspace.gasAgent,
+        fanTestResults.flowCoefficientM3hPerPaN,
+        fanTestResults.leakExponent
+      ),
+    [metrics, workspace.environment, workspace.fanTest, workspace.gasAgent, fanTestResults]
   );
 
   const selectedRack = useMemo(
@@ -759,6 +773,10 @@ export function App() {
         tallestHeight={metrics.tallestRack?.height ?? 0}
         elaCm2={fanTestResults.elaCm2}
         lowerLeakageFraction={workspace.fanTest.lowerLeakageFraction}
+        eqLa125Cm2={venting.eqLa125Cm2}
+        requiredVentArea125Cm2={venting.requiredVentArea125Cm2}
+        additionalPrvCm2={venting.additionalPrvCm2}
+        enclosureLimitPa={venting.enclosureLimitPa}
         onClose={() => setActiveModal(null)}
         onSave={handleSaveRoom}
         onResetDefault={handleResetDefault}

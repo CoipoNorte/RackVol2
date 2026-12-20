@@ -6,7 +6,11 @@ import {
   type WorkspaceState,
 } from '../src/types/rackvol';
 import { sanitizeWorkspace } from '../src/db/rackvolDb';
-import { computeRoomMetrics } from '../src/utils/calculations';
+import {
+  buildTextReport,
+  buildTsvReport,
+  computeRoomMetrics,
+} from '../src/utils/calculations';
 import {
   analyzeFanTestReadings,
   parseReadingsText,
@@ -398,4 +402,97 @@ test('ordenamiento en filas no produce colisiones dentro del recinto', () => {
     { ...state.racks[1], x: 2, z: 2 },
   ];
   assert.equal(verifyNoCollisions(overlapping, state.room), false);
+});
+
+test('segmento 6: HVAC resta volumen, PRV instalada y reportes detallados', () => {
+  const state = createDefaultWorkspace();
+  state.features.hvacUnits = [
+    {
+      id: 'h1',
+      label: 'Split sala',
+      kind: 'split',
+      width: 1,
+      depth: 0.5,
+      height: 0.4,
+      x: 10,
+      z: 2,
+      rotation: 15,
+      mount: 'wall',
+      mountHeight: 2,
+      subtractVolume: true,
+    },
+    {
+      id: 'h2',
+      label: 'Casete pasillo',
+      kind: 'cassette',
+      width: 0.6,
+      depth: 0.6,
+      height: 0.3,
+      x: 1,
+      z: 1,
+      rotation: 0,
+      mount: 'ceiling',
+      mountHeight: 2.9,
+      subtractVolume: false,
+    },
+  ];
+  state.features.prvs = [
+    {
+      id: 'p1',
+      label: 'PRV norte',
+      mount: 'wall',
+      wall: 'north',
+      offset: 0,
+      height: 1.5,
+      areaCm2: 150,
+      count: 2,
+      openPressurePa: 500,
+    },
+  ];
+
+  const sanitized = sanitizeWorkspace(state);
+  const h1 = sanitized.features.hvacUnits[0];
+  assert.ok(h1.x < sanitized.room.width, 'el equipo HVAC se reubica dentro del recinto');
+  near(h1.mountHeight, 2);
+
+  const metrics = computeRoomMetrics(sanitized.room, sanitized.racks, sanitized.features);
+  const onlySubtract = 1 * 0.5 * 0.4;
+  near(metrics.hvacVolume, onlySubtract);
+  near(metrics.prvInstalledAreaCm2, 300);
+
+  const withoutHvac = computeRoomMetrics(sanitized.room, sanitized.racks, {
+    ...sanitized.features,
+    hvacUnits: [],
+  });
+  near(withoutHvac.netVolume - metrics.netVolume, onlySubtract);
+  near(withoutHvac.protectedNetVolume - metrics.protectedNetVolume, onlySubtract);
+
+  const summary = computeRoomFeatureSummary(sanitized.room, sanitized.features);
+  near(summary.hvacOccupiedVolume, onlySubtract);
+  near(summary.prvInstalledAreaCm2, 300);
+
+  const moved = adjustOpeningsToDoor(
+    {
+      ...sanitized.features,
+      hvacUnits: [
+        { ...h1, x: 99, z: 99 },
+        ...sanitized.features.hvacUnits.slice(1),
+      ],
+    },
+    sanitized.room,
+    sanitized.door
+  );
+  assert.ok(moved.hvacUnits[0].x < sanitized.room.width);
+
+  const text = buildTextReport(sanitized, metrics);
+  assert.match(text, /Volumen ocupado por HVAC restado/);
+  assert.match(text, /HVAC Split sala/);
+  assert.match(text, /PRV PRV norte/);
+  assert.match(text, /Instalada=300 cm²/);
+
+  const tsv = buildTsvReport(sanitized, metrics);
+  assert.match(tsv, /Equipos HVAC configurados\t2\tu/);
+  assert.match(tsv, /Área PRV instalada\t300\.0\tcm²/);
+  assert.match(tsv, /HVAC · Split sala/);
+  assert.match(tsv, /PRV · PRV norte/);
 });

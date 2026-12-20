@@ -168,6 +168,8 @@ export interface HvacUnitSpec {
   /** Rotación en grados alrededor de Y. */
   rotation: number;
   mount: HvacMount;
+  /** Altura del centro del equipo sobre el piso terminado (m); relevante para montaje en pared. */
+  mountHeight: number;
   /** Restar el volumen ocupado del volumen neto. */
   subtractVolume: boolean;
 }
@@ -483,6 +485,10 @@ export interface RoomMetrics {
   ceilingPlenumVolume: number;
   plenumVolume: number;
   includedPlenumVolume: number;
+  /** Volumen de equipos HVAC restado del volumen neto (m³). */
+  hvacVolume: number;
+  /** Área total instalada de PRV (cm²), suma de área unitaria × unidades. */
+  prvInstalledAreaCm2: number;
   featureWarnings: string[];
 }
 

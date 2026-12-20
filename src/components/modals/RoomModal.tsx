@@ -17,6 +17,8 @@ import {
   FalseCeilingConfig,
   GAS_AGENTS,
   GasAgent,
+  HvacUnitSpec,
+  PrvSpec,
   RaisedFloorConfig,
   ROOM_LIMITS,
   LeakSpec,
@@ -29,10 +31,11 @@ import { cn } from '../../utils/cn';
 import { CopyButton } from '../CopyButton';
 import { Modal } from '../Modal';
 import { RoomOpeningsPanel } from './RoomOpeningsPanel';
+import { RoomClimatePanel } from './RoomClimatePanel';
 
 interface RoomModalProps {
   open: boolean;
-  initialTab?: 'room' | 'env' | 'structure' | 'features';
+  initialTab?: 'room' | 'env' | 'structure' | 'features' | 'climate';
   room: RoomConfig;
   door: DoorConfig;
   environment: EnvironmentConfig;
@@ -42,6 +45,10 @@ interface RoomModalProps {
   tallestHeight: number;
   elaCm2: number;
   lowerLeakageFraction: number;
+  eqLa125Cm2: number;
+  requiredVentArea125Cm2: number;
+  additionalPrvCm2: number;
+  enclosureLimitPa: number;
   onClose: () => void;
   onSave: (room: RoomConfig, environment: EnvironmentConfig, gasAgent: GasAgent, features: RoomFeaturesConfig) => void;
   onResetDefault: () => void;
@@ -61,6 +68,10 @@ export const RoomModal: React.FC<RoomModalProps> = ({
   tallestHeight,
   elaCm2,
   lowerLeakageFraction,
+  eqLa125Cm2,
+  requiredVentArea125Cm2,
+  additionalPrvCm2,
+  enclosureLimitPa,
   onClose,
   onSave,
   onResetDefault,
@@ -80,13 +91,17 @@ export const RoomModal: React.FC<RoomModalProps> = ({
   const [humMedian, setHumMedian] = useState(String(environment.humidityMedian));
   const [agent, setAgent] = useState<GasAgent>(gasAgent);
   const [confirmReset, setConfirmReset] = useState(false);
-  const [mobileTab, setMobileTab] = useState<'room' | 'env' | 'structure' | 'features'>('room');
+  const [mobileTab, setMobileTab] = useState<
+    'room' | 'env' | 'structure' | 'features' | 'climate'
+  >('room');
 
   // Estructura: cielo falso y piso falso
   const [falseCeiling, setFalseCeiling] = useState<FalseCeilingConfig>(features.falseCeiling);
   const [raisedFloor, setRaisedFloor] = useState<RaisedFloorConfig>(features.raisedFloor);
   const [windows, setWindows] = useState<WindowSpec[]>(features.windows);
   const [leaks, setLeaks] = useState<LeakSpec[]>(features.leaks);
+  const [hvacUnits, setHvacUnits] = useState<HvacUnitSpec[]>(features.hvacUnits);
+  const [prvs, setPrvs] = useState<PrvSpec[]>(features.prvs);
 
   useEffect(() => {
     if (!open) return;
@@ -105,10 +120,13 @@ export const RoomModal: React.FC<RoomModalProps> = ({
     setRaisedFloor(features.raisedFloor);
     setWindows(features.windows);
     setLeaks(features.leaks);
+    setHvacUnits(features.hvacUnits);
+    setPrvs(features.prvs);
     setConfirmReset(false);
     if (initialTab === 'env') setMobileTab('env');
     else if (initialTab === 'structure') setMobileTab('structure');
     else if (initialTab === 'features') setMobileTab('features');
+    else if (initialTab === 'climate') setMobileTab('climate');
     else setMobileTab('room');
   }, [open, room, environment, gasAgent, features, initialTab]);
 
@@ -191,8 +209,14 @@ export const RoomModal: React.FC<RoomModalProps> = ({
         label: l.label.trim().slice(0, 32) || 'Fuga',
         notes: l.notes.trim().slice(0, 160),
       })),
-      hvacUnits: features.hvacUnits,
-      prvs: features.prvs,
+      hvacUnits: hvacUnits.map((u) => ({
+        ...u,
+        label: u.label.trim().slice(0, 32) || 'Clima',
+      })),
+      prvs: prvs.map((p) => ({
+        ...p,
+        label: p.label.trim().slice(0, 32) || 'PRV',
+      })),
     };
     onSave(nextRoom, nextEnv, agent, nextFeatures);
     onClose();
@@ -262,7 +286,7 @@ export const RoomModal: React.FC<RoomModalProps> = ({
     >
       <form id="rv-room-form" onSubmit={handleSubmit} className="space-y-2.5">
         {/* Selector de pestaña solo en móvil para navegación rápida */}
-        <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 md:hidden">
+        <div className="grid grid-cols-5 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 md:hidden">
           <button
             type="button"
             onClick={() => setMobileTab('room')}
@@ -295,9 +319,19 @@ export const RoomModal: React.FC<RoomModalProps> = ({
           </button>
           <button
             type="button"
+            onClick={() => setMobileTab('climate')}
+            className={cn(
+              'py-1.5 rounded-lg text-[10px] font-semibold transition-colors',
+              mobileTab === 'climate' ? 'bg-white dark:bg-slate-900 text-rose-700 dark:text-rose-300 shadow-xs' : 'text-slate-600 dark:text-slate-400'
+            )}
+          >
+            Clima y PRV
+          </button>
+          <button
+            type="button"
             onClick={() => setMobileTab('env')}
             className={cn(
-              'py-1.5 rounded-lg text-[10.5px] font-semibold transition-colors',
+              'py-1.5 rounded-lg text-[10px] font-semibold transition-colors',
               mobileTab === 'env' ? 'bg-white dark:bg-slate-900 text-violet-700 dark:text-violet-300 shadow-xs' : 'text-slate-600 dark:text-slate-400'
             )}
           >
@@ -828,6 +862,21 @@ export const RoomModal: React.FC<RoomModalProps> = ({
             lowerLeakageFraction={lowerLeakageFraction}
             elaCm2={elaCm2}
             onApplyLowerFraction={onApplyLowerLeakageFraction}
+          />
+        </div>
+
+        {/* Columna: Climatización y PRV */}
+        <div className={cn('space-y-2', mobileTab !== 'climate' && 'hidden md:block')}>
+          <RoomClimatePanel
+            room={{ ...room, width: pW, length: pL, height: pH }}
+            hvacUnits={hvacUnits}
+            prvs={prvs}
+            onChangeHvac={setHvacUnits}
+            onChangePrvs={setPrvs}
+            eqLa125Cm2={eqLa125Cm2}
+            requiredVentArea125Cm2={requiredVentArea125Cm2}
+            additionalPrvCm2={additionalPrvCm2}
+            enclosureLimitPa={enclosureLimitPa}
           />
         </div>
 

@@ -96,9 +96,14 @@ export function computeRoomMetrics(
     }
   }
 
-  const netVolume = Math.max(0, grossVolume - racksVolume);
-  const protectedNetVolume = Math.max(0, protectedGrossVolume - protectedRacksVolume);
-  const occupancyPct = grossVolume > 0 ? Math.min(100, (racksVolume / grossVolume) * 100) : 0;
+  const hvacVolume = featureSummary?.hvacOccupiedVolume ?? 0;
+  const netVolume = Math.max(0, grossVolume - racksVolume - hvacVolume);
+  const protectedNetVolume = Math.max(
+    0,
+    protectedGrossVolume - protectedRacksVolume - hvacVolume
+  );
+  const occupancyPct =
+    grossVolume > 0 ? Math.min(100, ((racksVolume + hvacVolume) / grossVolume) * 100) : 0;
 
   return {
     grossVolume,
@@ -124,6 +129,8 @@ export function computeRoomMetrics(
     ceilingPlenumVolume,
     plenumVolume,
     includedPlenumVolume,
+    hvacVolume,
+    prvInstalledAreaCm2: featureSummary?.prvInstalledAreaCm2 ?? 0,
     featureWarnings: featureSummary?.warnings ?? [],
   };
 }
@@ -171,11 +178,19 @@ export function buildTextReport(state: WorkspaceState, metrics: RoomMetrics): st
                 : `piso · ΔX ${fmtNum(l.offset)} m`;
           return `  · Fuga ${l.label}: ${loc} · ${fmtNum(l.areaCm2, 1)} cm² · ${l.side === 'lower' ? 'inferior' : 'superior'}${l.notes ? ` · ${l.notes}` : ''}`;
         }),
-        `Ventanas configuradas: ${features.windows.length} (área ${fmtNum(featureSummary?.windowArea ?? 0)} m²) · HVAC: ${features.hvacUnits.length} · PRV: ${featureSummary?.prvInstalledAreaCm2 ? fmtNum(featureSummary.prvInstalledAreaCm2, 1) + ' cm² instalados' : 'sin PRV configuradas'}`,
+        `Ventanas configuradas: ${features.windows.length} (área ${fmtNum(featureSummary?.windowArea ?? 0)} m²) · HVAC: ${features.hvacUnits.length} (${fmtNum(metrics.hvacVolume)} m³ restados) · PRV: ${featureSummary?.prvInstalledAreaCm2 ? fmtNum(featureSummary.prvInstalledAreaCm2, 1) + ' cm² instalados' : 'sin PRV configuradas'}`,
         ...features.windows.map(
           (w) =>
             `  · Ventana ${w.label}: pared ${WALL_META[w.wall].label} · Δ ${fmtNum(w.offset)} m · ${fmtNum(w.width)}×${fmtNum(w.height)} m · antepecho ${fmtNum(w.sillHeight)} m`
         ),
+        ...features.hvacUnits.map((u) => {
+          const loc = `${u.mount === 'wall' ? `pared h=${fmtNum(u.mountHeight)} m` : u.mount === 'ceiling' ? 'cielo' : 'piso'} · X ${fmtNum(u.x)} m · Z ${fmtNum(u.z)} m · ${Math.round(u.rotation)}°`;
+          return `  · HVAC ${u.label}: ${u.kind} · ${fmtNum(u.width)}×${fmtNum(u.depth)}×${fmtNum(u.height)} m · ${loc} · ${u.subtractVolume ? 'resta volumen' : 'no resta volumen'}`;
+        }),
+        ...features.prvs.map((p) => {
+          const loc = p.mount === 'wall' ? `pared ${p.wall ? WALL_META[p.wall].label : '—'} · Δ ${fmtNum(p.offset)} m · h ${fmtNum(p.height)} m` : `techo · ΔX ${fmtNum(p.offset)} m`;
+          return `  · PRV ${p.label}: ${loc} · ${p.count} × ${fmtNum(p.areaCm2, 1)} cm² (${fmtNum(p.areaCm2 * Math.max(0, Math.floor(p.count)), 1)} cm² totales) · apertura ${fmtNum(p.openPressurePa, 0)} Pa`;
+        }),
         ...(metrics.featureWarnings.length > 0
           ? [`Advertencias: ${metrics.featureWarnings.join(' | ')}`]
           : []),
@@ -202,6 +217,7 @@ export function buildTextReport(state: WorkspaceState, metrics: RoomMetrics): st
     `[Volúmenes]`,
     `Volumen bruto: ${fmtNum(metrics.grossVolume)} m³`,
     `Volumen ocupado por racks (${racks.length}): ${fmtNum(metrics.racksVolume)} m³ (${fmtNum(metrics.occupancyPct, 1)}%)`,
+    `Volumen ocupado por HVAC restado: ${fmtNum(metrics.hvacVolume)} m³`,
     `Volumen neto: ${fmtNum(metrics.netVolume)} m³`,
     `Volumen neto protegido (piso terminado → ${fmtNum(metrics.effectiveProtectedHeight)} m): ${fmtNum(metrics.protectedNetVolume)} m³`,
     metrics.tallestRack
@@ -225,7 +241,7 @@ export function buildTextReport(state: WorkspaceState, metrics: RoomMetrics): st
     `Modelo de hold educativo: ${state.fanTest.holdModel} · ci ${fmtNum(state.fanTest.initialConcPct, 2)}% · cmin ${fmtNum(state.fanTest.minimumHoldConcPct, 2)}% · F ${fmtNum(state.fanTest.lowerLeakageFraction, 2)}`,
     `Curva Q = k₁ × ΔPⁿ: k₁=${fmtNum(ftRes.flowCoefficientM3hPerPaN, 2)} (m³/h)/Paⁿ · n=${fmtNum(ftRes.leakExponent, 3)} · EqLA₁₀=${fmtNum(ftRes.elaCm2, 1)} cm² · EqLA₁₂₅=${fmtNum(venting.eqLa125Cm2, 0)} cm²`,
     `Hold Time est. (${state.fanTest.holdModel}): ${ftRes.estimatedHoldTimeMin === null ? '—' : `${fmtNum(ftRes.estimatedHoldTimeMin, 1)} min`} · Máx. EqLA₁₀ perm.: ${maxEla === null ? '—' : `${maxEla} cm²`}`,
-    `Screening PRV (+): Pico=${fmtNum(venting.peakPressurePa, 0)} Pa (límite ${fmtNum(venting.enclosureLimitPa, 0)} Pa) · Req=${fmtNum(venting.requiredVentArea125Cm2, 0)} cm² · Extra PRV=${fmtNum(venting.additionalPrvCm2, 0)} cm²`,
+    `Screening PRV (+): Pico=${fmtNum(venting.peakPressurePa, 0)} Pa (límite ${fmtNum(venting.enclosureLimitPa, 0)} Pa) · Req=${fmtNum(venting.requiredVentArea125Cm2, 0)} cm² · Extra PRV=${fmtNum(venting.additionalPrvCm2, 0)} cm² · Instalada=${fmtNum(metrics.prvInstalledAreaCm2, 0)} cm² (${metrics.prvInstalledAreaCm2 >= venting.requiredVentArea125Cm2 ? 'superávit' : 'déficit'} de referencia ${fmtNum(Math.abs(metrics.prvInstalledAreaCm2 - venting.requiredVentArea125Cm2), 0)} cm²)`,
     state.fanTest.bclaCm2 !== null ? `BCLA registrado: ${fmtNum(state.fanTest.bclaCm2, 1)} cm²` : `BCLA registrado: No indicado`,
   ];
 
@@ -298,6 +314,17 @@ export function buildTsvReport(state: WorkspaceState, metrics: RoomMetrics): str
     ['Volumen plenums incluido', fmtNum(metrics.includedPlenumVolume), 'm³'],
     ['Ventanas configuradas', String(features.windows.length), 'u'],
     ['Área de ventanas', fmtNum(featureSummary.windowArea), 'm²'],
+    ['Equipos HVAC configurados', String(features.hvacUnits.length), 'u'],
+    ['Volumen HVAC restado', fmtNum(metrics.hvacVolume), 'm³'],
+    ['PRV configuradas', String(features.prvs.length), 'u'],
+    ['Área PRV instalada', fmtNum(metrics.prvInstalledAreaCm2, 1), 'cm²'],
+    [
+      'Comparación PRV vs área requerida',
+      metrics.prvInstalledAreaCm2 >= venting.requiredVentArea125Cm2
+        ? `superávit ${fmtNum(metrics.prvInstalledAreaCm2 - venting.requiredVentArea125Cm2, 0)} cm²`
+        : `déficit ${fmtNum(venting.requiredVentArea125Cm2 - metrics.prvInstalledAreaCm2, 0)} cm²`,
+      'referencia educativa',
+    ],
     ['Fugas inferiores', fmtNum(featureSummary.leakLowerAreaCm2, 1), 'cm²'],
     ['Fugas superiores', fmtNum(featureSummary.leakUpperAreaCm2, 1), 'cm²'],
     ['Fugas total inventariado', fmtNum(featureSummary.leakTotalAreaCm2, 1), 'cm²'],
@@ -361,6 +388,24 @@ export function buildTsvReport(state: WorkspaceState, metrics: RoomMetrics): str
             ? `Techo · ΔX ${fmtNum(l.offset)} m`
             : `Piso · ΔX ${fmtNum(l.offset)} m`
       } · ${fmtNum(l.areaCm2, 1)} cm² · ${l.side === 'lower' ? 'inferior' : 'superior'}${l.notes ? ` · ${l.notes}` : ''}`,
+      'cm²',
+    ]);
+  }
+  for (const u of features.hvacUnits) {
+    rows.push([
+      `HVAC · ${u.label}`,
+      `${u.kind} · montaje ${u.mount}${u.mount === 'wall' ? ` h ${fmtNum(u.mountHeight)} m` : ''} · X ${fmtNum(u.x)} m · Z ${fmtNum(u.z)} m · rot ${Math.round(u.rotation)}° · ${fmtNum(u.width)}×${fmtNum(u.depth)}×${fmtNum(u.height)} m · ${u.subtractVolume ? 'resta volumen' : 'no resta volumen'}`,
+      'm',
+    ]);
+  }
+  for (const p of features.prvs) {
+    rows.push([
+      `PRV · ${p.label}`,
+      `${
+        p.mount === 'wall'
+          ? `Pared ${p.wall ? WALL_META[p.wall].label : '—'} · Δ ${fmtNum(p.offset)} m · h ${fmtNum(p.height)} m`
+          : `Techo · ΔX ${fmtNum(p.offset)} m`
+      } · ${p.count} × ${fmtNum(p.areaCm2, 1)} cm² · apertura ${fmtNum(p.openPressurePa, 0)} Pa`,
       'cm²',
     ]);
   }

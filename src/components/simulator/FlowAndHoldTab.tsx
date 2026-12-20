@@ -101,6 +101,10 @@ export const FlowAndHoldTab: React.FC<FlowAndHoldTabProps> = ({
   const holdTimeText =
     ftRes.estimatedHoldTimeMin === null ? '—' : fmtNum(ftRes.estimatedHoldTimeMin, 1);
 
+  const installedPrvCm2 = metrics.prvInstalledAreaCm2 ?? 0;
+  const prvDeficitCm2 = Math.max(0, venting.requiredVentArea125Cm2 - installedPrvCm2);
+  const prvSurplusCm2 = Math.max(0, installedPrvCm2 - venting.requiredVentArea125Cm2);
+
   return (
     <div className="space-y-3">
       {/* Controles rápidos de simulación 3D */}
@@ -467,6 +471,32 @@ export const FlowAndHoldTab: React.FC<FlowAndHoldTabProps> = ({
               />
             </div>
           ))}
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-2.5 py-1.5 rounded-lg bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/80 dark:border-indigo-800/70 text-[10.5px]">
+          <span className="text-slate-600 dark:text-slate-300">
+            PRV instaladas en el recinto:{' '}
+            <strong className="font-mono text-slate-900 dark:text-white">
+              {fmtNum(installedPrvCm2, 0)} cm²
+            </strong>{' '}
+            vs. área mín. requerida{' '}
+            <strong className="font-mono text-slate-900 dark:text-white">
+              {fmtNum(venting.requiredVentArea125Cm2, 0)} cm²
+            </strong>
+          </span>
+          {installedPrvCm2 <= 0 ? (
+            <span className="text-slate-500 dark:text-slate-400">
+              Sin PRV configuradas (Ver Recinto → Clima y PRV).
+            </span>
+          ) : prvDeficitCm2 > 0 ? (
+            <span className="font-semibold text-amber-700 dark:text-amber-300">
+              Déficit de referencia: {fmtNum(prvDeficitCm2, 0)} cm²
+            </span>
+          ) : (
+            <span className="font-semibold text-emerald-700 dark:text-emerald-300">
+              Superávit de referencia: {fmtNum(prvSurplusCm2, 0)} cm²
+            </span>
+          )}
         </div>
 
         {venting.negativePeakWarning && (

@@ -101,12 +101,12 @@ Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` completado y desplegado.
 
 ## Segmento 6 — Recinto: climatización (AirCondition) y PRV
 
-- [ ] CRUD de **climatización**: tipo (`split`, `casete`, `precisión`, `in-row`, `otro`), etiqueta, dimensiones, posición X/Z, altura de montaje y rotación; validación dentro de sala; volumen ocupado opcional restado del volumen neto (toggle).
-- [ ] Render 3D de equipos HVAC (cajas/volúmenes simples con material y etiqueta CSS2D), capa conmutable y liberación en `dispose()`.
-- [ ] CRUD de **PRV**: cantidad, área unitaria (`cm²`) o total, ubicación (pared/techo, offset), presión de apertura (`Pa`); render de rejilla/compuerta con etiqueta.
-- [ ] Integración con screening: comparar área PRV instalada contra `requiredVentArea125Cm2` / `additionalPrvCm2` de `computeVentingEstimate` y mostrar déficit/superávit como referencia educativa (sin `PASS/FAIL`).
-- [ ] Volúmenes y reportes: sumar ocupación HVAC si está activa; añadir PRV y equipos a ficha/JSON; documentar en `doc/MODELOS_Y_FORMULAS.md` y `doc/ARQUITECTURA.md`.
-- [ ] `./deploy.sh` del segmento. **Criterio:** configuraciones persisten e importan; screening de PRV reacciona a los datos; sin regresiones en simulación de gas/airflow.
+- [x] CRUD de **climatización**: tipo (`split`, `casete`, `precisión`, `in-row`, `otro`), etiqueta, dimensiones, posición X/Z, altura de montaje y rotación; validación dentro de sala; volumen ocupado opcional restado del volumen neto (toggle).
+- [x] Render 3D de equipos HVAC (cajas/volúmenes simples con material y etiqueta CSS2D), capa conmutable y liberación en `dispose()`.
+- [x] CRUD de **PRV**: cantidad, área unitaria (`cm²`) o total, ubicación (pared/techo, offset), presión de apertura (`Pa`); render de rejilla/compuerta con etiqueta.
+- [x] Integración con screening: comparar área PRV instalada contra `requiredVentArea125Cm2` / `additionalPrvCm2` de `computeVentingEstimate` y mostrar déficit/superávit como referencia educativa (sin `PASS/FAIL`).
+- [x] Volúmenes y reportes: sumar ocupación HVAC si está activa; añadir PRV y equipos a ficha/JSON; documentar en `doc/MODELOS_Y_FORMULAS.md` y `doc/ARQUITECTURA.md`.
+- [x] `./deploy.sh` del segmento. **Criterio:** configuraciones persisten e importan; screening de PRV reacciona a los datos; sin regresiones en simulación de gas/airflow.
 
 ## Segmento 7 — Configuración completa, ayuda y pulido final
 

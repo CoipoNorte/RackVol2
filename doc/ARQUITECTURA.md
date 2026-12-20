@@ -13,8 +13,8 @@
 | `src/data/trainingData.ts` | 399 | 6 casos prácticos (`TRAINING_SCENARIOS`), 10 preguntas (`QUIZ_QUESTIONS`) y 14 términos (`GLOSSARY_ITEMS`). |
 | `src/utils/cn.ts` | 6 | Helper `clsx` + `tailwind-merge`. |
 | `src/utils/clipboard.ts` | 32 | Copia segura con `navigator.clipboard` y respaldo `textarea` + `execCommand('copy')`. |
-| `src/utils/calculations.ts` | 337 | Volúmenes/áreas (`computeRoomMetrics` con features), redondeo/formato y generadores de reporte texto/TSV. |
-| `src/utils/roomFeatures.ts` | 142 | Agregados y validaciones de cielo/piso falso y elementos avanzados (`computeRoomFeatureSummary`). |
+| `src/utils/calculations.ts` | ~420 | Volúmenes/áreas (`computeRoomMetrics` con features, resta de volumen HVAC y área PRV), redondeo/formato y generadores de reporte texto/TSV con detalle de ventanas, fugas, HVAC y PRV. |
+| `src/utils/roomFeatures.ts` | ~290 | Agregados, validaciones y geometría de cielo/piso falso, ventanas, fugas, HVAC y PRV (`computeRoomFeatureSummary`, `clampHvacUnitToRoom`, `adjustOpeningsToDoor`). |
 | `src/utils/fantestic.ts` | ~540 | Traspaso a FanTestic Integrity: guía de campos, JSON `rackvol-fantestic-handoff/2` (con metadatos `project`) y CSV de lecturas manuales con signo. |
 | `src/utils/fanTestAnalysis.ts` | 494 | Regresión log-log por polaridad, `EqLA₁₀`, `EqLA₁₂₅`, `EfLA₄`, matriz QA, generador de curvas sintéticas y parser CSV/TSV. |
 | `src/utils/holdTimeModel.ts` | 198 | Estimación educativa de *Hold Time* (`sharp`, `wide`, `continuous`). |
@@ -26,7 +26,7 @@
 | `src/scene/builders/rackMesh.ts` | 337 | Pool compartido de materiales y construcción por rack (cuerpo, patas, placa, flecha frontal, corona más alto, halo). |
 | `src/scene/builders/blowerDoor.ts` | 400 | Puerta *Fan Test* (marco, bastidor de aluminio, tela roja con orificio circular real, ventilador amarillo giratorio, mangueras, manómetro y zona de despeje). |
 | `src/scene/builders/annotations.ts` | 443 | Ejes `X/Y/Z`, cotas 3D/CSS2D de recinto (desde piso terminado) y rack más alto, etiqueta `Fan Test`, anillo exterior y medallones cardinales (`Sprite` con `depthTest`). |
-| `src/scene/builders/roomStructure.ts` | ~360 | Piso falso y cielo falso: plenums, retícula, difusores, etiquetas CSS2D, marcadores de cota y `updateRoomStructureVisibility`. |
+| `src/scene/builders/roomStructure.ts` | ~760 | Estructura del recinto: piso/cielo falso, ventanas, fugas, equipos HVAC, rejillas PRV, etiquetas CSS2D, marcadores de cota y `updateRoomStructureVisibility` (grupos `windowsGroup`, `leaksGroup`, `hvacGroup`, `prvGroup`). |
 | `src/scene/builders/inertGasSim.ts` | 667 | Simulación volumétrica en 3 fases (boquillas, envolvente GLSL con FBM, interfase, estratos y partículas). |
 | `src/scene/builders/airflowSim.ts` | 467 | Simulación de presurización (`+Pa`) y despresurización (`-Pa`) con pluma GLSL, curvas, flechas, partículas y anillos de fuga escalados por `F`. |
 | `src/components/TopBar.tsx` | 766 | Carrusel superior de una sola fila (sin título), táctil y arrastrable con ratón + inercia + rueda horizontal inmediata. |
@@ -34,7 +34,9 @@
 | `src/components/TelemetryDock.tsx` | 699 | Panel inferior arrastrable/ocultable con 12 métricas y chips `X/Z/Y` con copiado rápido; cambia a chips en 1 fila cuando `height < 480px`. |
 | `src/components/Modal.tsx` | 101 | Contenedor modal accesible (`role="dialog"`, cierra con `Esc` y clic en backdrop, estilo *bottom sheet* en móvil). |
 | `src/components/CopyButton.tsx` | 60 | Botón reutilizable con feedback de check verde por 1.4 s. |
-| `src/components/modals/RoomModal.tsx` | ~900 | Edición del recinto (dimensiones, altura protegida), estructura (cielo/piso falso con vista previa de plenums), parámetros ambientales y selector de agente. |
+| `src/components/modals/RoomModal.tsx` | ~1020 | Edición del recinto (dimensiones, altura protegida), estructura, ventanas/fugas, clima y PRV, parámetros ambientales y selector de agente; pestañas móviles. |
+| `src/components/modals/RoomOpeningsPanel.tsx` | ~600 | CRUD de ventanas y fugas, totales inferior/superior, `F` propuesto y comparativa con `EqLA₁₀`. |
+| `src/components/modals/RoomClimatePanel.tsx` | ~500 | CRUD de climatización (HVAC) y PRV con validación en sala y comparativa educativa de área PRV instalada vs. requerida. |
 | `src/components/modals/DoorModal.tsx` | 286 | Mini-plano para ubicar puerta en 4 paredes, desplazamiento, tamaño y giro del ventilador (cambios en vivo). |
 | `src/components/modals/RackEditModal.tsx` | 409 | Edición individual de rack (id, medidas, presets, rotación, X/Z, duplicar, eliminar). |
 | `src/components/modals/RackListModal.tsx` | 317 | Inventario completo, alta heredando el último rack creado, presets y vaciar sala. |

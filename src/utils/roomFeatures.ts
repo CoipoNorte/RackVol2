@@ -1,5 +1,6 @@
 import {
   DoorConfig,
+  HvacUnitSpec,
   ROOM_FEATURE_LIMITS,
   RoomConfig,
   RoomFeaturesConfig,
@@ -153,6 +154,36 @@ export function wallLengthM(wall: WallSide, room: RoomConfig): number {
   return wall === 'north' || wall === 'south' ? room.width : room.length;
 }
 
+/** Semiancho AABB de un equipo HVAC considerando su rotación alrededor de Y. */
+export function hvacHalfExtents(unit: Pick<HvacUnitSpec, 'width' | 'depth' | 'rotation'>): {
+  x: number;
+  z: number;
+} {
+  const rad = (unit.rotation * Math.PI) / 180;
+  const cos = Math.abs(Math.cos(rad));
+  const sin = Math.abs(Math.sin(rad));
+  return {
+    x: (unit.width / 2) * cos + (unit.depth / 2) * sin,
+    z: (unit.width / 2) * sin + (unit.depth / 2) * cos,
+  };
+}
+
+/** Mantiene el centro del equipo dentro del recinto según su huella girada. */
+export function clampHvacUnitToRoom(unit: HvacUnitSpec, room: RoomConfig): HvacUnitSpec {
+  const half = hvacHalfExtents(unit);
+  const W = Math.max(0.01, room.width);
+  const L = Math.max(0.01, room.length);
+  const minX = half.x <= W / 2 ? half.x : W / 2;
+  const maxX = half.x <= W / 2 ? W - half.x : W / 2;
+  const minZ = half.z <= L / 2 ? half.z : L / 2;
+  const maxZ = half.z <= L / 2 ? L - half.z : L / 2;
+  return {
+    ...unit,
+    x: roundTo(Math.min(maxX, Math.max(minX, unit.x)), 3),
+    z: roundTo(Math.min(maxZ, Math.max(minZ, unit.z)), 3),
+  };
+}
+
 /**
  * Indica si una ventana pisa el vano de la puerta (misma pared, solape horizontal
  * y vertical). `margin` añade un despeje mínimo en metros.
@@ -250,5 +281,17 @@ export function adjustOpeningsToDoor(
     changed = true;
     return { ...leak, offset };
   });
-  return changed ? { ...features, windows, leaks } : features;
+  const hvacUnits = features.hvacUnits.map((unit) => {
+    const fitted = clampHvacUnitToRoom(unit, room);
+    const mountHeight = Math.min(Math.max(0, unit.mountHeight), room.height);
+    if (
+      Math.abs(fitted.x - unit.x) > 1e-6 ||
+      Math.abs(fitted.z - unit.z) > 1e-6 ||
+      Math.abs(mountHeight - unit.mountHeight) > 1e-6
+    ) {
+      changed = true;
+    }
+    return { ...fitted, mountHeight };
+  });
+  return changed ? { ...features, windows, leaks, hvacUnits } : features;
 }

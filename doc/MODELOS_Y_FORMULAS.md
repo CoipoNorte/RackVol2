@@ -104,6 +104,12 @@ Integración numérica en `600` pasos logarítmicos entre $c_i$ y $c_{\min}$ usa
   - `requiredVentArea125Cm2` $= \frac{Q_{\text{pico}}}{0.61\sqrt{2 P_{\text{lim}}/\rho_{\text{air}}}} \cdot 10^4$.
   - `additionalPrvCm2` $= \max(0, A_{\text{req}} - \text{EqLA}_{125})$.
   - `negativePeakWarning = true` para halocarbonos (descarga rápida `≤ 10 s` provoca pico negativo por enfriamiento seguido de expansión).
+- **Volumen HVAC y comparativa PRV instalada (`src/utils/roomFeatures.ts`, `src/utils/calculations.ts`):**
+  - $V_{\text{HVAC}} = \sum_{u \in \text{hvacUnits},\ u.\text{subtractVolume}} w_u \cdot d_u \cdot h_u$ (`m³`, acotado a valores positivos).
+  - $V_{\text{neto}} = \max(0,\ V_{\text{bruto}} - V_{\text{racks}} - V_{\text{HVAC}})$; la misma resta aplica a `protectedNetVolume`. La ocupación mostrada incluye racks + HVAC.
+  - $A_{\text{PRV,inst}} = \sum_{p \in \text{prvs}} \max(0,\ \text{areaCm2}_p) \cdot \left\lfloor \max(0,\ \text{count}_p) \right\rfloor$ (`cm²`).
+  - Comparativa educativa (sin `PASS/FAIL`): `déficit = max(0, requiredVentArea125Cm2 − A_PRV,inst)` y `superávit = max(0, A_PRV,inst − requiredVentArea125Cm2)`. El área efectiva real depende del fabricante y de la aprobación del AHJ; no sustituye el cálculo de FanTestic Integrity.
+  - Posición HVAC: el centro se acota dentro de la sala según su huella girada (`hvacHalfExtents`/`clampHvacUnitToRoom`); la altura de montaje aplica a `mount: 'wall'` y se acota a la altura útil entre piso terminado y cielo falso.
 
 ---
 

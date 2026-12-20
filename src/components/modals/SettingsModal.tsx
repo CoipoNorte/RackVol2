@@ -6,6 +6,7 @@ import {
   Download,
   Droplets,
   Eye,
+  Gauge,
   Grid3x3,
   Keyboard,
   Layers,
@@ -16,6 +17,7 @@ import {
   RotateCcw,
   SlidersHorizontal,
   Sun,
+  Thermometer,
   Upload,
   Wind,
 } from 'lucide-react';
@@ -304,6 +306,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   label: 'Mostrar marcadores de fugas',
                   icon: Droplets,
                   checked: preferences.showLeaks,
+                },
+                {
+                  key: 'showHvac' as const,
+                  label: 'Mostrar equipos de climatización (HVAC)',
+                  icon: Thermometer,
+                  checked: preferences.showHvac,
+                },
+                {
+                  key: 'showPrv' as const,
+                  label: 'Mostrar válvulas PRV',
+                  icon: Gauge,
+                  checked: preferences.showPrv,
                 },
               ].map((item) => {
                 const Icon = item.icon;

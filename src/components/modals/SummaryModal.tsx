@@ -79,6 +79,11 @@ export const SummaryModal: React.FC<SummaryModalProps> = ({
     { label: 'Volumen neto', display: `${fmtNum(metrics.netVolume)} m³`, copy: fmtNum(metrics.netVolume), highlight: true },
     { label: 'Volumen bruto', display: `${fmtNum(metrics.grossVolume)} m³`, copy: fmtNum(metrics.grossVolume) },
     { label: 'Volumen ocupado por racks', display: `${fmtNum(metrics.racksVolume)} m³ (${racks.length} u)`, copy: fmtNum(metrics.racksVolume) },
+    {
+      label: 'Volumen HVAC restado',
+      display: `${fmtNum(metrics.hvacVolume)} m³ (${features.hvacUnits.length} equipo${features.hvacUnits.length === 1 ? '' : 's'})`,
+      copy: fmtNum(metrics.hvacVolume),
+    },
     { label: 'Área de planta', display: `${fmtNum(metrics.floorArea)} m²`, copy: fmtNum(metrics.floorArea) },
     { label: 'Perímetro', display: `${fmtNum(metrics.perimeter)} m`, copy: fmtNum(metrics.perimeter) },
     { label: 'Área envolvente total', display: `${fmtNum(metrics.envelopeArea)} m²`, copy: fmtNum(metrics.envelopeArea) },
@@ -173,6 +178,13 @@ export const SummaryModal: React.FC<SummaryModalProps> = ({
       label: 'EqLA₁₂₅ / EfLA₄',
       display: `${fmtNum(venting.eqLa125Cm2, 0)} / ${fmtNum(venting.efLa4Cm2, 0)} cm²`,
       copy: fmtNum(venting.eqLa125Cm2, 0),
+    },
+    {
+      label: 'PRV instalada vs. requerida',
+      display: `${features.prvs.length} u · ${fmtNum(metrics.prvInstalledAreaCm2, 0)} / ${fmtNum(venting.requiredVentArea125Cm2, 0)} cm² (${
+        metrics.prvInstalledAreaCm2 >= venting.requiredVentArea125Cm2 ? 'superávit' : 'déficit'
+      } ${fmtNum(Math.abs(metrics.prvInstalledAreaCm2 - venting.requiredVentArea125Cm2), 0)} cm²)`,
+      copy: fmtNum(metrics.prvInstalledAreaCm2, 0),
     },
   ];
 

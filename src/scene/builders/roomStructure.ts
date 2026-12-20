@@ -19,6 +19,10 @@ export interface RoomStructureMeshes {
   windowsGroup: THREE.Group | null;
   /** Marcadores 3D de fugas inventariadas */
   leaksGroup: THREE.Group | null;
+  /** Equipos de climatización (HVAC) documentados */
+  hvacGroup: THREE.Group | null;
+  /** Válvulas de alivio de presión (PRV) documentadas */
+  prvGroup: THREE.Group | null;
   dispose: () => void;
 }
 
@@ -566,6 +570,183 @@ export function buildRoomStructure(
     }
   }
 
+  // ------------------------------------------------------------------
+  // 6. CLIMATIZACIÓN (HVAC) — cajas volumétricas con etiqueta
+  // ------------------------------------------------------------------
+  const hvacGroup = new THREE.Group();
+  hvacGroup.name = 'room-hvac';
+  group.add(hvacGroup);
+
+  if (features.hvacUnits.length > 0) {
+    const hvacBodyMat = track(
+      new THREE.MeshStandardMaterial({
+        color: isDark ? '#5eead4' : '#0d9488',
+        metalness: 0.35,
+        roughness: 0.45,
+        transparent: true,
+        opacity: 0.78,
+      })
+    );
+    const hvacTrimMat = track(
+      new THREE.MeshStandardMaterial({
+        color: isDark ? '#e2e8f0' : '#334155',
+        metalness: 0.5,
+        roughness: 0.4,
+      })
+    );
+
+    for (const unit of features.hvacUnits) {
+      const w = Math.max(0.05, unit.width);
+      const d = Math.max(0.05, unit.depth);
+      const h = Math.max(0.05, unit.height);
+      const halfX = (w / 2) * Math.abs(Math.cos((unit.rotation * Math.PI) / 180)) +
+        (d / 2) * Math.abs(Math.sin((unit.rotation * Math.PI) / 180));
+      const halfZ = (w / 2) * Math.abs(Math.sin((unit.rotation * Math.PI) / 180)) +
+        (d / 2) * Math.abs(Math.cos((unit.rotation * Math.PI) / 180));
+      const cx = clampValue(unit.x, Math.min(halfX, W / 2), Math.max(W - halfX, W / 2));
+      const cz = clampValue(unit.z, Math.min(halfZ, L / 2), Math.max(L - halfZ, L / 2));
+      const usable = Math.max(0.05, ceilingY - floorY);
+      const clampedH = Math.min(h, usable);
+      let centerY: number;
+      if (unit.mount === 'ceiling') {
+        centerY = ceilingY - clampedH / 2;
+      } else if (unit.mount === 'floor') {
+        centerY = floorY + clampedH / 2;
+      } else {
+        const maxCenter = ceilingY - clampedH / 2;
+        const minCenter = floorY + clampedH / 2;
+        centerY = clampValue(floorY + unit.mountHeight, Math.min(minCenter, maxCenter), Math.max(maxCenter, minCenter));
+      }
+
+      const unitGroup = new THREE.Group();
+      unitGroup.name = `hvac-${unit.id}`;
+      unitGroup.position.set(cx, centerY, cz);
+      unitGroup.rotation.y = THREE.MathUtils.degToRad(unit.rotation);
+
+      const body = new THREE.Mesh(
+        track(new THREE.BoxGeometry(w, clampedH, d)),
+        hvacBodyMat
+      );
+      body.renderOrder = 4;
+      unitGroup.add(body);
+
+      // Rejilla frontal discreta para orientar visualmente la descarga
+      const grille = new THREE.Mesh(
+        track(new THREE.BoxGeometry(Math.max(0.05, w * 0.8), Math.max(0.03, clampedH * 0.5), 0.02)),
+        hvacTrimMat
+      );
+      grille.position.set(0, 0, d / 2 + 0.012);
+      unitGroup.add(grille);
+
+      hvacGroup.add(unitGroup);
+
+      const hvacLabel = makeSafeLabel(
+        `${unit.label} · ${fmtNum(w)}×${fmtNum(d)}×${fmtNum(clampedH)} m${unit.subtractVolume ? ' · resta vol.' : ''}`,
+        new THREE.Vector3(cx, centerY + clampedH / 2 + 0.14, cz)
+      );
+      labels.push(hvacLabel);
+      hvacGroup.add(hvacLabel);
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // 7. PRV — rejillas/compuertas de alivio sobre pared o techo
+  // ------------------------------------------------------------------
+  const prvGroup = new THREE.Group();
+  prvGroup.name = 'room-prv';
+  group.add(prvGroup);
+
+  if (features.prvs.length > 0) {
+    const prvFrameMat = track(
+      new THREE.MeshStandardMaterial({
+        color: isDark ? '#c7d2fe' : '#4338ca',
+        metalness: 0.5,
+        roughness: 0.35,
+      })
+    );
+    const prvBladeMat = track(
+      new THREE.MeshStandardMaterial({
+        color: isDark ? '#818cf8' : '#6366f1',
+        metalness: 0.3,
+        roughness: 0.5,
+      })
+    );
+
+    for (const prv of features.prvs) {
+      const areaM2 = Math.max(1, prv.areaCm2) / 10000;
+      const side = clampValue(Math.sqrt(areaM2) * 2.2, 0.18, 0.75);
+      const panel = new THREE.Group();
+      panel.name = `prv-${prv.id}`;
+
+      const frame = new THREE.Mesh(
+        track(new THREE.BoxGeometry(side, side, 0.035)),
+        prvFrameMat
+      );
+      panel.add(frame);
+
+      // Lamas horizontales estilizadas
+      const blades = Math.max(2, Math.min(6, Math.round(side / 0.1)));
+      for (let i = 0; i < blades; i++) {
+        const t = (i + 0.5) / blades - 0.5;
+        const blade = new THREE.Mesh(
+          track(new THREE.BoxGeometry(side * 0.82, 0.02, 0.05)),
+          prvBladeMat
+        );
+        blade.position.set(0, t * side * 0.82, 0.012);
+        panel.add(blade);
+      }
+
+      let px = W / 2;
+      let py = floorY + 1.5;
+      let pz = L / 2;
+      if (prv.mount === 'wall') {
+        const wall = prv.wall ?? 'north';
+        const wallLen = wallLenFor(wall, room);
+        const offMax = Math.max(0, wallLen / 2 - side / 2 - 0.05);
+        const u = wallLen / 2 + clampValue(prv.offset, -offMax, offMax);
+        py =
+          floorY +
+          clampValue(
+            prv.height,
+            side / 2 + 0.05,
+            Math.max(side / 2 + 0.05, summary.usableHeight - side / 2 - 0.05)
+          );
+        const inset = 0.07;
+        if (wall === 'north') {
+          px = u;
+          pz = inset;
+          panel.rotation.y = 0;
+        } else if (wall === 'south') {
+          px = u;
+          pz = L - inset;
+          panel.rotation.y = Math.PI;
+        } else if (wall === 'west') {
+          px = inset;
+          pz = u;
+          panel.rotation.y = Math.PI / 2;
+        } else {
+          px = W - inset;
+          pz = u;
+          panel.rotation.y = -Math.PI / 2;
+        }
+      } else {
+        px = clampValue(W / 2 + prv.offset, side / 2 + 0.05, Math.max(side / 2 + 0.05, W - side / 2 - 0.05));
+        py = ceilingY - 0.05;
+        pz = L / 2;
+        panel.rotation.x = Math.PI / 2;
+      }
+      panel.position.set(px, py, pz);
+      prvGroup.add(panel);
+
+      const prvLabel = makeSafeLabel(
+        `${prv.label} · ${prv.count}×${fmtNum(prv.areaCm2, 0)} cm² · ${fmtNum(prv.openPressurePa, 0)} Pa`,
+        new THREE.Vector3(px, py + (prv.mount === 'wall' ? side / 2 + 0.12 : 0.16), pz)
+      );
+      labels.push(prvLabel);
+      prvGroup.add(prvLabel);
+    }
+  }
+
   return {
     group,
     raisedFloorPlenum,
@@ -574,6 +755,8 @@ export function buildRoomStructure(
     elevationMarkers,
     windowsGroup,
     leaksGroup,
+    hvacGroup,
+    prvGroup,
     dispose: () => {
       for (const l of labels) {
         l.removeFromParent();
@@ -603,6 +786,12 @@ export function updateRoomStructureVisibility(
   }
   if (meshes.leaksGroup) {
     meshes.leaksGroup.visible = prefs.showLeaks ?? true;
+  }
+  if (meshes.hvacGroup) {
+    meshes.hvacGroup.visible = prefs.showHvac ?? true;
+  }
+  if (meshes.prvGroup) {
+    meshes.prvGroup.visible = prefs.showPrv ?? true;
   }
   if (meshes.raisedFloorPlenum) {
     meshes.raisedFloorPlenum.visible = prefs.showRaisedFloor;
