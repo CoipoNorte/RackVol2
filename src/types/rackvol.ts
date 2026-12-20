@@ -209,7 +209,45 @@ export interface RoomFeaturesConfig {
   prvs: PrvSpec[];
 }
 
-export const WORKSPACE_VERSION = 3;
+export type ObjectCategory =
+  | 'oficina'
+  | 'computo'
+  | 'electrodomestico'
+  | 'laboratorio'
+  | 'biblioteca'
+  | 'bodega';
+
+export type ObjectFootprint = 'box' | 'l-shape' | 'cylinder';
+
+export type ObjectVolumeMode = 'preset' | 'solid' | 'none' | 'custom';
+
+/** Objeto genérico del recinto (mobiliario, equipos, electrodomésticos, etc.). */
+export interface RoomObject {
+  id: string;
+  /** Identificador del preset del catálogo (`escritorio-individual`, `mesa-redonda-120`...). */
+  presetId: string;
+  label: string;
+  category: ObjectCategory;
+  /** Dimensiones de la caja envolvente (metros). */
+  width: number;
+  depth: number;
+  height: number;
+  /** Centro X dentro de [0, room.width]. */
+  x: number;
+  /** Centro Z dentro de [0, room.length]. */
+  z: number;
+  /** Rotación en grados alrededor del eje Y (0..359). */
+  rotation: number;
+  /** Altura de la base sobre el piso terminado (m); útil para equipos sobre escritorio. */
+  elevation: number;
+  footprint: ObjectFootprint;
+  volumeMode: ObjectVolumeMode;
+  /** Volumen desplazado efectivo (m³); en modos `none`/`solid` se recalcula. */
+  volumeM3: number;
+  notes?: string;
+}
+
+export const WORKSPACE_VERSION = 4;
 
 /** Límites de saneamiento/edición de los elementos del recinto. */
 export const ROOM_FEATURE_LIMITS = {
@@ -460,6 +498,8 @@ export interface WorkspaceState {
   door: DoorConfig;
   features: RoomFeaturesConfig;
   racks: RackItem[];
+  /** Mobiliario y equipos modelados dentro del recinto (independientes de los racks). */
+  objects: RoomObject[];
   lastRackTemplate: RackDimensions;
   lastCreatedRackId: string | null;
   nextRackNumber: number;
@@ -497,6 +537,10 @@ export interface RoomMetrics {
   includedPlenumVolume: number;
   /** Volumen de equipos HVAC restado del volumen neto (m³). */
   hvacVolume: number;
+  /** Volumen desplazado por mobiliario y equipos (m³). */
+  objectsVolume: number;
+  /** Volumen de objetos dentro de la altura protegida efectiva (m³). */
+  protectedObjectsVolume: number;
   /** Área total instalada de PRV (cm²), suma de área unitaria × unidades. */
   prvInstalledAreaCm2: number;
   featureWarnings: string[];
@@ -529,6 +573,18 @@ export const RACK_LIMITS = {
   maxDepth: 3.0,
   minHeight: 0.4,
   maxHeight: 6.0,
+} as const;
+
+/** Límites de saneamiento/edición de los objetos del recinto. */
+export const ROOM_OBJECT_LIMITS = {
+  maxItems: 300,
+  minDim: 0.05,
+  maxDim: 8,
+  minHeight: 0.02,
+  maxHeight: 12,
+  maxVolumeM3: 1000,
+  maxLabel: 40,
+  maxNotes: 160,
 } as const;
 
 /** Medidas estándar de un rack 42U (EIA-310) */
@@ -1021,6 +1077,7 @@ export function createDefaultWorkspace(): WorkspaceState {
       { id: 'rack-5', label: 'R-05', width: 0.6, depth: 1.0, height: 2.0, x: 2.55, z: 4.35, rotation: 180 },
       { id: 'rack-6', label: 'R-06', width: 0.6, depth: 1.0, height: 2.0, x: 3.35, z: 4.35, rotation: 180 },
     ],
+    objects: [],
     lastRackTemplate: { ...DEFAULT_RACK_TEMPLATE },
     lastCreatedRackId: 'rack-6',
     nextRackNumber: 7,

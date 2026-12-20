@@ -6,11 +6,13 @@ import {
   WorkspaceState,
   RoomMetrics,
 } from '../types/rackvol';
+import { OBJECT_CATEGORY_META } from '../data/objectCatalog';
 import {
   buildTextReport,
   computeRoomMetrics,
   fmtNum,
 } from './calculations';
+import { computeObjectDisplacedVolume } from './objectGeometry';
 import { computeRoomFeatureSummary } from './roomFeatures';
 import { computeFanTestResults } from './physics';
 import { computeVentingEstimate, solveMaxAllowableEla10 } from './ventingModel';
@@ -117,7 +119,8 @@ export function buildTechnicalReportHtml(
   now = new Date()
 ): string {
   const { room, environment, door, racks, gasAgent, project, features, fanTest } = state;
-  const metrics = providedMetrics ?? computeRoomMetrics(room, racks, features);
+  const objects = state.objects ?? [];
+  const metrics = providedMetrics ?? computeRoomMetrics(room, racks, features, objects);
   const featureSummary = computeRoomFeatureSummary(room, features);
   const spec = getGasAgentSpec(gasAgent);
   const ftRes = computeFanTestResults(room, metrics, environment, fanTest, gasAgent);
@@ -164,6 +167,7 @@ export function buildTechnicalReportHtml(
     row('Volumen bruto', `${fmtNum(metrics.grossVolume)} m³`),
     row('Volumen ocupado por racks', `${fmtNum(metrics.racksVolume)} m³ (${racks.length} u)`),
     row('Volumen HVAC restado', `${fmtNum(metrics.hvacVolume)} m³ (${features.hvacUnits.length} equipo${features.hvacUnits.length === 1 ? '' : 's'})`),
+    row('Volumen mobiliario/equipos', `${fmtNum(metrics.objectsVolume)} m³ (${objects.length} u) · ${fmtNum(metrics.protectedObjectsVolume)} m³ dentro de la altura protegida`),
     row('Volumen neto', `${fmtNum(metrics.netVolume)} m³`),
     row('Volumen neto protegido', `${fmtNum(metrics.protectedNetVolume)} m³`),
     row('Altura protegida efectiva', `${fmtNum(metrics.effectiveProtectedHeight)} m`),
@@ -248,6 +252,33 @@ export function buildTechnicalReportHtml(
     `X ${fmtNum(r.x)} m · Z ${fmtNum(r.z)} m · ${Math.round(r.rotation)}°`,
   ]);
 
+  const objectRows = objects.map((o) => [
+    o.label,
+    OBJECT_CATEGORY_META[o.category]?.short ?? o.category,
+    o.presetId,
+    `${fmtNum(o.width)} × ${fmtNum(o.depth)} × ${fmtNum(o.height)} m`,
+    `${fmtNum(computeObjectDisplacedVolume(o), 3)} m³ (${o.volumeMode})`,
+    `X ${fmtNum(o.x)} m · Z ${fmtNum(o.z)} m · base Y ${fmtNum(o.elevation)} m · ${Math.round(o.rotation)}° · ${o.footprint}`,
+  ]);
+
+  const objectsByCategory = objects.reduce<Record<string, { count: number; volume: number }>>(
+    (acc, o) => {
+      const key = o.category;
+      const entry = acc[key] ?? { count: 0, volume: 0 };
+      entry.count += 1;
+      entry.volume += computeObjectDisplacedVolume(o);
+      acc[key] = entry;
+      return acc;
+    },
+    {}
+  );
+  const categorySummary = Object.entries(objectsByCategory)
+    .map(([category, data]) => {
+      const label = OBJECT_CATEGORY_META[category as keyof typeof OBJECT_CATEGORY_META]?.short ?? category;
+      return `${label}: ${data.count} u · ${fmtNum(data.volume, 2)} m³`;
+    })
+    .join(' · ');
+
   const readingRows = fanTest.readings.map((r) => [
     r.source === 'simulated' ? 'DEMO' : 'MANUAL',
     r.direction === 'pressurize' ? 'Presurización +' : 'Despresurización −',
@@ -329,7 +360,13 @@ export function buildTechnicalReportHtml(
   <h2>3. Inventario de racks (${racks.length})</h2>
   ${table(['Etiqueta', 'Dimensiones', 'Volumen', 'Posición'], rackRows)}
 
-  <h2>4. Ensayo Fan Test y parámetros ambientales</h2>
+  <h2>4. Mobiliario y equipos del recinto (${objects.length})</h2>
+  <p class="small muted">Volumen desplazado total: ${fmtNum(metrics.objectsVolume, 2)} m³ · dentro de la altura protegida: ${fmtNum(metrics.protectedObjectsVolume, 2)} m³. ${
+    categorySummary ? `Resumen por categoría: ${escapeHtml(categorySummary)}.` : 'Sin objetos registrados.'
+  } Los volúmenes de mobiliario son estimaciones editables y no sustituyen una medición en sitio.</p>
+  ${table(['Etiqueta', 'Categoría', 'Preset', 'Dimensiones', 'Volumen', 'Posición / huella'], objectRows)}
+
+  <h2>5. Ensayo Fan Test y parámetros ambientales</h2>
   <table class="kv"><tbody>
     ${row('Puerta', `${WALL_META[door.wall].label} · ${fmtNum(door.width)} × ${fmtNum(door.height)} m · desplazamiento ${fmtNum(door.offset)} m`)}
     ${row('Baseline con fan apagado', `${fmtNum(fanTest.testBaselinePressurePa, 1)} Pa`)}
@@ -341,7 +378,7 @@ export function buildTechnicalReportHtml(
   <p class="small muted">Las lecturas DEMO (${demoCount}) se muestran etiquetadas y se excluyen del traspaso a FanTestic; solo las lecturas manuales (${manualCount}) son candidatas al traspaso.</p>
   ${table(['Fuente', 'Dirección', 'ΔP (Pa)', 'Caudal (m³/h)'], readingRows)}
 
-  <h2>5. Metadatos del proyecto</h2>
+  <h2>6. Metadatos del proyecto</h2>
   <table class="kv"><tbody>${projectRows}</tbody></table>
 
   <h2>Anexo · Reporte textual completo</h2>

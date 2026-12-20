@@ -21,6 +21,9 @@ import {
   LeakProfile,
   LeakSide,
   LeakSurface,
+  ObjectCategory,
+  ObjectFootprint,
+  ObjectVolumeMode,
   OperatorLocation,
   ProjectMetadata,
   PrvMount,
@@ -28,13 +31,16 @@ import {
   RackItem,
   ROOM_FEATURE_LIMITS,
   ROOM_LIMITS,
+  ROOM_OBJECT_LIMITS,
   RoomConfig,
   RoomFeaturesConfig,
+  RoomObject,
   ThemeMode,
   WallSide,
   WORKSPACE_VERSION,
   WorkspaceState,
 } from '../types/rackvol';
+import { getObjectPreset, OBJECT_CATEGORIES } from '../data/objectCatalog';
 import { clampDoorToRoom, normalizeAngle } from '../utils/rackLayout';
 import { clampHvacUnitToRoom } from '../utils/roomFeatures';
 import {
@@ -76,6 +82,9 @@ const VALID_HVAC_MOUNTS: HvacMount[] = ['floor', 'ceiling', 'wall'];
 const VALID_LEAK_SURFACES: LeakSurface[] = ['wall', 'ceiling', 'floor'];
 const VALID_LEAK_SIDES: LeakSide[] = ['lower', 'upper'];
 const VALID_PRV_MOUNTS: PrvMount[] = ['wall', 'ceiling'];
+const VALID_OBJECT_CATEGORIES: ObjectCategory[] = OBJECT_CATEGORIES;
+const VALID_OBJECT_FOOTPRINTS: ObjectFootprint[] = ['box', 'l-shape', 'cylinder'];
+const VALID_OBJECT_VOLUME_MODES: ObjectVolumeMode[] = ['preset', 'solid', 'none', 'custom'];
 const VALID_OPERATOR_LOCATIONS: OperatorLocation[] = ['', 'inside', 'outside'];
 const VALID_FLOODED_VOLUME_BASES: FloodedVolumeBasis[] = ['protectedNet', 'net', 'gross'];
 const VALID_FANTESTIC_HOLD_CALCS: FanTesticHoldCalculation[] = [
@@ -334,6 +343,107 @@ function sanitizeRoomFeatures(
   return { falseCeiling, raisedFloor, windows, leaks, hvacUnits, prvs };
 }
 
+function sanitizeRoomObjects(raw: unknown, room: RoomConfig): RoomObject[] {
+  if (!Array.isArray(raw)) return [];
+  const used = new Set<string>();
+  const maxW = Math.min(
+    ROOM_OBJECT_LIMITS.maxDim,
+    Math.max(ROOM_OBJECT_LIMITS.minDim, room.width)
+  );
+  const maxD = Math.min(
+    ROOM_OBJECT_LIMITS.maxDim,
+    Math.max(ROOM_OBJECT_LIMITS.minDim, room.length)
+  );
+  const maxH = Math.min(
+    ROOM_OBJECT_LIMITS.maxHeight,
+    Math.max(ROOM_OBJECT_LIMITS.minHeight, room.height)
+  );
+
+  return raw
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .slice(0, ROOM_OBJECT_LIMITS.maxItems)
+    .map((item, idx) => {
+      const rawPresetId = typeof item.presetId === 'string' ? item.presetId.trim().slice(0, 64) : '';
+      const preset = rawPresetId ? getObjectPreset(rawPresetId) : undefined;
+      const presetId = rawPresetId || preset?.id || 'custom';
+
+      const category: ObjectCategory = VALID_OBJECT_CATEGORIES.includes(
+        item.category as ObjectCategory
+      )
+        ? (item.category as ObjectCategory)
+        : (preset?.category ?? 'oficina');
+      const footprint: ObjectFootprint = VALID_OBJECT_FOOTPRINTS.includes(
+        item.footprint as ObjectFootprint
+      )
+        ? (item.footprint as ObjectFootprint)
+        : (preset?.footprint ?? 'box');
+      const volumeMode: ObjectVolumeMode = VALID_OBJECT_VOLUME_MODES.includes(
+        item.volumeMode as ObjectVolumeMode
+      )
+        ? (item.volumeMode as ObjectVolumeMode)
+        : (preset?.volumeMode ?? 'solid');
+
+      const width = clampNum(
+        item.width,
+        ROOM_OBJECT_LIMITS.minDim,
+        maxW,
+        Math.min(preset?.width ?? 0.6, maxW)
+      );
+      const depth = clampNum(
+        item.depth,
+        ROOM_OBJECT_LIMITS.minDim,
+        maxD,
+        Math.min(preset?.depth ?? 0.45, maxD)
+      );
+      const height = clampNum(
+        item.height,
+        ROOM_OBJECT_LIMITS.minHeight,
+        maxH,
+        Math.min(preset?.height ?? 0.75, maxH)
+      );
+      const bboxVolume = width * depth * height;
+      let volumeM3: number;
+      if (volumeMode === 'none') {
+        volumeM3 = 0;
+      } else if (volumeMode === 'solid') {
+        volumeM3 = bboxVolume;
+      } else {
+        const fallback = preset
+          ? Math.min(preset.displacedVolumeM3, ROOM_OBJECT_LIMITS.maxVolumeM3)
+          : Math.min(bboxVolume, ROOM_OBJECT_LIMITS.maxVolumeM3);
+        volumeM3 = clampNum(item.volumeM3, 0, ROOM_OBJECT_LIMITS.maxVolumeM3, fallback);
+      }
+
+      const rawLabel =
+        typeof item.label === 'string' && item.label.trim()
+          ? item.label.trim()
+          : preset?.name || `Objeto ${idx + 1}`;
+      const rawId = typeof item.id === 'string' ? item.id.trim() : '';
+      const rawNotes = typeof item.notes === 'string' ? item.notes.trim() : '';
+
+      const object: RoomObject = {
+        id: uniqueId(rawId || `obj-${idx + 1}`, used),
+        presetId,
+        label: rawLabel.slice(0, ROOM_OBJECT_LIMITS.maxLabel),
+        category,
+        width,
+        depth,
+        height,
+        x: clampNum(item.x, 0, room.width, room.width / 2),
+        z: clampNum(item.z, 0, room.length, room.length / 2),
+        rotation: normalizeAngle(clampNum(item.rotation, -3600, 3600, 0)),
+        elevation: clampNum(item.elevation, 0, room.height, 0),
+        footprint,
+        volumeMode,
+        volumeM3,
+      };
+      if (rawNotes) {
+        object.notes = rawNotes.slice(0, ROOM_OBJECT_LIMITS.maxNotes);
+      }
+      return object;
+    });
+}
+
 export function sanitizeWorkspace(raw: unknown): WorkspaceState {
   const def = createDefaultWorkspace();
   if (!raw || typeof raw !== 'object') return def;
@@ -398,6 +508,8 @@ export function sanitizeWorkspace(raw: unknown): WorkspaceState {
           rotation: normalizeAngle(clampNum(item.rotation, -3600, 3600, 0)),
         }))
     : def.racks;
+
+  const objects = sanitizeRoomObjects(obj.objects, room);
 
   const tpl = obj.lastRackTemplate ?? DEFAULT_RACK_TEMPLATE;
   const lastRackTemplate = {
@@ -609,6 +721,7 @@ export function sanitizeWorkspace(raw: unknown): WorkspaceState {
     door,
     features,
     racks,
+    objects,
     lastRackTemplate,
     lastCreatedRackId: typeof obj.lastCreatedRackId === 'string' ? obj.lastCreatedRackId : null,
     nextRackNumber,

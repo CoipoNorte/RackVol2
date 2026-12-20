@@ -7,18 +7,20 @@
 | `src/main.tsx` | 10 | Punto de entrada React (`StrictMode`, monta `App`). |
 | `src/index.css` | 372 | Tailwind v4, `@custom-variant dark`, fuentes (`Inter`, `Space Grotesk`, `JetBrains Mono`), sliders `.rv-range`, scrollbars `.rv-scroll`, utilidades `.rv-no-scrollbar`, estilos CSS2D (`.rv-dim-*`, `.rv-axis-*`, `.rv-door-tag`) y animaciones de modales/toasts. |
 | `src/App.tsx` | ~1150 | Orquestador central de estado (`useWorkspaceHistory` con deshacer/rehacer global), multi-proyecto (`projects`, `currentProjectId`), carga/guardado debounced en `IndexedDB`, coordinación de modales (`ActiveModal`), simulación activa (`airflowMode`, `gasStatus`), `toasts` y manejo de escenarios/JSON. |
-| `src/types/rackvol.ts` | 706 | Todos los tipos del dominio, límites (`ROOM_LIMITS`, `RACK_LIMITS`), presets de racks, catálogo `GAS_AGENTS` (10 agentes), `LEAK_PROFILES`, `CYLINDER_SPECS`, `INTEGRITY_STANDARD_META`, `createDefault*()`. |
-| `src/db/rackvolDb.ts` | ~780 | Persistencia `IndexedDB` (`rackvol_db`) multi-proyecto (`projects_index`, `project:<id>`), respaldo `localStorage`, respaldo en memoria y `sanitizeWorkspace()`. |
+| `src/types/rackvol.ts` | ~780 | Todos los tipos del dominio (`RoomObject`, `WorkspaceState` v4), límites (`ROOM_LIMITS`, `RACK_LIMITS`, `ROOM_OBJECT_LIMITS`), presets de racks, catálogo `GAS_AGENTS` (10 agentes), `LEAK_PROFILES`, `CYLINDER_SPECS`, `INTEGRITY_STANDARD_META`, `createDefault*()`. |
+| `src/data/objectCatalog.ts` | ~550 | Catálogo puro de 40+ presets de mobiliario/equipos (`OBJECT_PRESETS`, categorías, dimensiones, volumen realista, huella y color), `OBJECT_CATEGORY_META`, `getObjectPreset()` y `getObjectPresetsByCategory()`. |
+| `src/utils/objectGeometry.ts` | ~75 | Geometría/volumen puro de objetos: `computeBoundingBoxVolume`, `computeObjectDisplacedVolume`, `objectVolumeWithinHeight` y `getObjectFootprintRects` (box, L y envolvente circular). |
+| `src/db/rackvolDb.ts` | ~860 | Persistencia `IndexedDB` (`rackvol_db`) multi-proyecto (`projects_index`, `project:<id>`), respaldo `localStorage`, respaldo en memoria y `sanitizeWorkspace()` (incluye `sanitizeRoomObjects`). |
 | `src/hooks/useMediaQuery.ts` | 23 | Hook reactivo sobre `window.matchMedia`. |
 | `src/hooks/useWorkspaceHistory.ts` | ~115 | Historial global de hasta 50 instantáneas para deshacer/rehacer (excluye cambios solo de preferencias). |
 | `src/hooks/useGlobalShortcuts.ts` | ~230 | Gestor central de atajos: resuelve eventos contra `SHORTCUTS` + `bindings` del usuario, respeta `disabledGroups` y soporta `Ctrl/Cmd+Z`/`Ctrl/Cmd+Shift+Z`/`Ctrl+Y`. |
 | `src/utils/shortcuts.ts` | ~430 | Catálogo `SHORTCUTS` (6 grupos), `normalizeShortcutCombo`, `comboFromKeyboardEvent`, `getShortcutKeys`, `findShortcutConflict`, `setShortcutBinding` y `resolveShortcutIdFromCombo`. |
 | `src/utils/projects.ts` | ~85 | Helpers puros de multi-proyecto: `ProjectSummary`, `createProjectWorkspace()`, `duplicateProjectWorkspace()`, `sanitizeProjectName()`, `summarizeProject()`. |
-| `src/utils/technicalReport.ts` | ~360 | Generador de informe técnico HTML autocontenido e imprimible con aviso de screening, tablas de recinto/estructura/racks/lecturas y anexo textual. |
+| `src/utils/technicalReport.ts` | ~410 | Generador de informe técnico HTML autocontenido e imprimible con aviso de screening, tablas de recinto/estructura/racks/mobiliario/lecturas, resumen de objetos por categoría y anexo textual. |
 | `src/data/trainingData.ts` | 399 | 6 casos prácticos (`TRAINING_SCENARIOS`), 10 preguntas (`QUIZ_QUESTIONS`) y 14 términos (`GLOSSARY_ITEMS`). |
 | `src/utils/cn.ts` | 6 | Helper `clsx` + `tailwind-merge`. |
 | `src/utils/clipboard.ts` | 32 | Copia segura con `navigator.clipboard` y respaldo `textarea` + `execCommand('copy')`. |
-| `src/utils/calculations.ts` | ~420 | Volúmenes/áreas (`computeRoomMetrics` con features, resta de volumen HVAC y área PRV), redondeo/formato y generadores de reporte texto/TSV con detalle de ventanas, fugas, HVAC y PRV. |
+| `src/utils/calculations.ts` | ~460 | Volúmenes/áreas (`computeRoomMetrics` con features, HVAC, objetos y área PRV), redondeo/formato y generadores de reporte texto/TSV con detalle de ventanas, fugas, HVAC, PRV y mobiliario/equipos. |
 | `src/utils/roomFeatures.ts` | ~290 | Agregados, validaciones y geometría de cielo/piso falso, ventanas, fugas, HVAC y PRV (`computeRoomFeatureSummary`, `clampHvacUnitToRoom`, `adjustOpeningsToDoor`). |
 | `src/utils/fantestic.ts` | ~540 | Traspaso a FanTestic Integrity: guía de campos, JSON `rackvol-fantestic-handoff/2` (con metadatos `project`) y CSV de lecturas manuales con signo. |
 | `src/utils/fanTestAnalysis.ts` | 494 | Regresión log-log por polaridad, `EqLA₁₀`, `EqLA₁₂₅`, `EfLA₄`, matriz QA, generador de curvas sintéticas y parser CSV/TSV. |

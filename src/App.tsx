@@ -204,8 +204,8 @@ export function App() {
   }, [hydrated]);
 
   const metrics = useMemo(
-    () => computeRoomMetrics(workspace.room, workspace.racks, workspace.features),
-    [workspace.room, workspace.racks, workspace.features]
+    () => computeRoomMetrics(workspace.room, workspace.racks, workspace.features, workspace.objects),
+    [workspace.room, workspace.racks, workspace.features, workspace.objects]
   );
 
   const fanTestResults = useMemo(

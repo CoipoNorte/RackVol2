@@ -30,7 +30,8 @@ Esta carpeta concentra la referencia técnica completa de **RackVol2** para reto
 | [`FUNCIONES_Y_MODULOS.md`](./FUNCIONES_Y_MODULOS.md) | Referencia de funciones, clases y contratos exportados por módulo. | Al refactorizar, reutilizar utilidades o conectar nuevos componentes. |
 | [`MODELOS_Y_FORMULAS.md`](./MODELOS_Y_FORMULAS.md) | Ecuaciones exactas, constantes, unidades, catálogo de 10 agentes, QA, límites y traspaso FanTestic. | Al tocar física, `Hold Time`, `PRV`, `Q-P`, agentes, plenums o reportes. |
 | [`ESCENA_3D_Y_LAYOUT.md`](./ESCENA_3D_Y_LAYOUT.md) | Coordenadas Three.js, texturas procedurales, shaders, puerta *Fan Test*, estructura del recinto y 10 layouts SAT. | Al modificar el visor 3D, animaciones o algoritmos de ordenamiento. |
-| [`DATOS_Y_PERSISTENCIA.md`](./DATOS_Y_PERSISTENCIA.md) | Esquema `WorkspaceState` v3, `IndexedDB`, `localStorage`, sanitización, metadatos y JSON/CSV/TSV. | Al añadir/cambiar campos persistentes o formatos de import/export. |
+| [`DATOS_Y_PERSISTENCIA.md`](./DATOS_Y_PERSISTENCIA.md) | Esquema `WorkspaceState` v4, `IndexedDB`, `localStorage`, sanitización, objetos del recinto, metadatos y JSON/CSV/TSV. | Al añadir/cambiar campos persistentes o formatos de import/export. |
+| [`PLAN_OBJETOS_Y_PREENSATO.md`](./PLAN_OBJETOS_Y_PREENSATO.md) | Plan de objetos modelados (mobiliario/equipos), plantillas de terrario y módulo de pre-ensayo; estado por entrega. | Al continuar la capa de objetos y pre-simulación Fan Test. |
 | [`GUIA_CLAUDE.md`](./GUIA_CLAUDE.md) | Reglas de producto, invariantes, deuda técnica conocida, recetas y roadmap. | Antes de implementar cualquier cambio o nueva funcionalidad. |
 | [`PLAN_EVOLUCION.md`](./PLAN_EVOLUCION.md) | Checklist maestro por segmentos: recinto avanzado (cielo/piso falso, ventanas, fugas, HVAC, PRV), teclado, ayudas de posicionamiento y Configuración. | Al planificar y ejecutar la evolución del producto. |
 

@@ -28,7 +28,8 @@ Antes de tocar dominio/3D/UI, lee `doc/INDEX.md` y el doc relevante:
 - `doc/ARQUITECTURA.md`: mapa de módulos (~11k líneas TS/TSX), flujo de estado, modales, responsive.
 - `doc/MODELOS_Y_FORMULAS.md`: ecuaciones exactas de cálculos, agentes y Fan Test.
 - `doc/ESCENA_3D_Y_LAYOUT.md`: convenciones Three.js/SAT/layouts.
-- `doc/DATOS_Y_PERSISTENCIA.md`: `WorkspaceState` v3 (`features`, `project`, `preferences`), IndexedDB y formatos JSON/CSV/TSV + traspaso FanTestic.
+- `doc/DATOS_Y_PERSISTENCIA.md`: `WorkspaceState` v4 (`features`, `objects`, `project`, `preferences`), IndexedDB y formatos JSON/CSV/TSV + traspaso FanTestic.
+- `src/data/objectCatalog.ts` (catálogo puro de presets `ObjectPreset`) y `src/utils/objectGeometry.ts` (huellas, volumen desplazado y volumen dentro de altura protegida) son la base de la capa de mobiliario/equipos (`objects: RoomObject[]`). La UI/3D y las plantillas de terrario están pendientes (ver `doc/PLAN_OBJETOS_Y_PREENSATO.md`).
 
 ## Quirks de arquitectura que no son obvios
 

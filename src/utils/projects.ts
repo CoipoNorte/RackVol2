@@ -43,6 +43,7 @@ export function createProjectWorkspace(
     name: sanitizeProjectName(name, 'Nuevo proyecto'),
   };
   fresh.racks = [];
+  fresh.objects = [];
   fresh.lastRackTemplate = { ...fresh.lastRackTemplate };
   fresh.lastCreatedRackId = null;
   fresh.nextRackNumber = 1;

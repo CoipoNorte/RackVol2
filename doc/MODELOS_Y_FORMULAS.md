@@ -11,11 +11,11 @@ Todas las ecuaciones aquí documentadas reflejan la implementación exacta en `s
 - $A_{\text{envolvente}} = 2 A_{\text{planta}} + P \cdot H$ (`m²`)
 - $V_{\text{bruto}} = W \cdot L \cdot H$ (`m³`)
 - $V_{\text{racks}} = \sum (w_i \cdot d_i \cdot h_i)$ (`m³`)
-- $V_{\text{neto}} = \max(0,\; V_{\text{bruto}} - V_{\text{racks}})$ (`m³`)
+- $V_{\text{neto}} = \max(0,\; V_{\text{bruto}} - V_{\text{racks}} - V_{\text{HVAC}} - V_{\text{objetos}})$ (`m³`; ver §5 para plenums, HVAC y objetos)
 - **Zona protegida** ($H_p = \text{clamp}(H_p, 0, H)$):
   - $V_{\text{prot,bruto}} = W \cdot L \cdot H_p$
   - $V_{\text{prot,racks}} = \sum w_i \cdot d_i \cdot \min(h_i, H_p)$
-  - $V_{\text{prot,neto}} = \max(0,\; V_{\text{prot,bruto}} - V_{\text{prot,racks}})$
+  - $V_{\text{prot,neto}} = \max(0,\; V_{\text{prot,bruto}} - V_{\text{prot,racks}} - V_{\text{HVAC}} - V_{\text{objetos,prot}})$
 
 ---
 
@@ -104,9 +104,12 @@ Integración numérica en `600` pasos logarítmicos entre $c_i$ y $c_{\min}$ usa
   - `requiredVentArea125Cm2` $= \frac{Q_{\text{pico}}}{0.61\sqrt{2 P_{\text{lim}}/\rho_{\text{air}}}} \cdot 10^4$.
   - `additionalPrvCm2` $= \max(0, A_{\text{req}} - \text{EqLA}_{125})$.
   - `negativePeakWarning = true` para halocarbonos (descarga rápida `≤ 10 s` provoca pico negativo por enfriamiento seguido de expansión).
-- **Volumen HVAC y comparativa PRV instalada (`src/utils/roomFeatures.ts`, `src/utils/calculations.ts`):**
+- **Volumen HVAC, objetos y comparativa PRV instalada (`src/utils/roomFeatures.ts`, `src/utils/objectGeometry.ts`, `src/utils/calculations.ts`):**
   - $V_{\text{HVAC}} = \sum_{u \in \text{hvacUnits},\ u.\text{subtractVolume}} w_u \cdot d_u \cdot h_u$ (`m³`, acotado a valores positivos).
-  - $V_{\text{neto}} = \max(0,\ V_{\text{bruto}} - V_{\text{racks}} - V_{\text{HVAC}})$; la misma resta aplica a `protectedNetVolume`. La ocupación mostrada incluye racks + HVAC.
+  - Volumen desplazado de cada objeto $i$: $V_i = 0$ si `volumeMode='none'`; $w_i d_i h_i$ si es `solid`; o `volumeM3` editable si es `preset`/`custom`.
+  - $V_{\text{objetos}} = \sum_i V_i$. Para la zona protegida se aplica la fracción vertical dentro de $H_p$ respetando la base $e_i$ (`elevation`): $V_{i,\text{prot}} = V_i \cdot \frac{\max(0,\ \min(e_i+h_i,\ H_p) - e_i)}{h_i}$ (si $h_i > 0$; si $e_i \ge H_p$, $0$). $V_{\text{objetos,prot}} = \sum_i V_{i,\text{prot}}$.
+  - $V_{\text{neto}} = \max(0,\ V_{\text{bruto}} - V_{\text{racks}} - V_{\text{HVAC}} - V_{\text{objetos}})$ y $V_{\text{prot,neto}} = \max(0,\ V_{\text{prot,bruto}} - V_{\text{prot,racks}} - V_{\text{HVAC}} - V_{\text{objetos,prot}})$.
+  - La ocupación mostrada es $\min(100,\ 100\cdot(V_{\text{racks}} + V_{\text{HVAC}} + V_{\text{objetos}})/V_{\text{bruto}})$.
   - $A_{\text{PRV,inst}} = \sum_{p \in \text{prvs}} \max(0,\ \text{areaCm2}_p) \cdot \left\lfloor \max(0,\ \text{count}_p) \right\rfloor$ (`cm²`).
   - Comparativa educativa (sin `PASS/FAIL`): `déficit = max(0, requiredVentArea125Cm2 − A_PRV,inst)` y `superávit = max(0, A_PRV,inst − requiredVentArea125Cm2)`. El área efectiva real depende del fabricante y de la aprobación del AHJ; no sustituye el cálculo de FanTestic Integrity.
   - Posición HVAC: el centro se acota dentro de la sala según su huella girada (`hvacHalfExtents`/`clampHvacUnitToRoom`); la altura de montaje aplica a `mount: 'wall'` y se acota a la altura útil entre piso terminado y cielo falso.

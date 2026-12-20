@@ -1,0 +1,51 @@
+# Plan de objetos del recinto y pre-ensayo Fan Test
+
+**Objetivo:** evolucionar RackVol2 hacia un laboratorio virtual de pre-ensayo para FanTestic Integrity: recrear recintos reales (oficinas, laboratorios, bibliotecas, bodegas de evidencia, además de salas de servidores) con mobiliario y equipos modelados, y estimar su desempeño antes de la prueba en sitio.
+
+> **Honestidad técnica:** todo sigue siendo apoyo educativo/de screening. Nunca se etiqueta como `PASS/FAIL` certificado ni sustituye FanTestic Integrity, listados UL/FM o la aprobación del AHJ. Las lecturas DEMO y MANUAL permanecen separadas.
+
+---
+
+## Entregas
+
+### Entrega 1 — Base de objetos (completada)
+- [x] `RoomObject` (`src/types/rackvol.ts`): id, presetId, etiqueta, categoría, dimensiones, x/z/rotación, elevación, huella (`box` / `l-shape` / `cylinder`), modo de volumen (`preset` / `solid` / `none` / `custom`), `volumeM3` y notas.
+- [x] `WorkspaceState` v4 con `objects: RoomObject[]`; `WORKSPACE_VERSION = 4`; `ROOM_OBJECT_LIMITS`.
+- [x] Catálogo puro `src/data/objectCatalog.ts` con presets de oficina, cómputo, electrodomésticos, laboratorio, biblioteca y bodega de evidencia (`OBJECT_PRESETS`, `OBJECT_CATEGORY_META`, `getObjectPreset`, `getObjectPresetsByCategory`).
+- [x] `src/utils/objectGeometry.ts`: volumen desplazado (`computeObjectDisplacedVolume`), volumen dentro de la altura protegida respetando elevación (`objectVolumeWithinHeight`) y huellas (`getObjectFootprintRects`).
+- [x] `computeRoomMetrics(room, racks, features, objects)` expone `objectsVolume` y `protectedObjectsVolume`; ambos se restan del volumen neto/protegido y la ocupación incluye racks + HVAC + objetos.
+- [x] Persistencia y saneamiento v4 en `src/db/rackvolDb.ts` (`sanitizeRoomObjects`): defaults de preset, límites, recálculo de `solid`/`none`, `custom` hasta `1000 m³`, deduplicación de ids y migración de estados anteriores sin `objects`.
+- [x] Reportes texto/TSV e informe técnico HTML con volumen de mobiliario/equipos, inventario detallado y resumen por categoría.
+- [x] Pruebas puras en `tests/logic.test.ts` (catálogo, huellas, volumen, elevación, migración, saneamiento y reportes).
+- [x] Documentación actualizada (`README.md`, `AGENTS.md`, `doc/INDEX.md`, `doc/DATOS_Y_PERSISTENCIA.md`, `doc/MODELOS_Y_FORMULAS.md`, `doc/ARQUITECTURA.md`).
+
+### Entrega 2 — Inventario + render 3D (pendiente)
+- [ ] Modal **Inventario** con pestañas **Racks** y **Mobiliario y equipos**: alta desde catálogo con búsqueda/filtro por categoría, edición numérica, duplicar, eliminar, rotación, volumen desplazado y capa visible.
+- [ ] `src/scene/builders/roomObjects.ts` con render procedural (sin assets externos), etiquetas CSS2D y liberación en `dispose()`.
+- [ ] Capa `showObjects` en Apariencia y preferencias; integración en `Viewport3D`/`RackVolScene`.
+- [ ] Ajuste de objetos al cambiar el tamaño del recinto y reportes con inventario ya visibles en la ficha.
+
+### Entrega 3 — Edición 3D avanzada (pendiente)
+- [ ] Selección, arrastre con snap/guías/HUD, colisión SAT + huellas L/círculo, nudge con flechas/`Shift`, rotación `R`, duplicar y deshacer/rehacer global.
+- [ ] Utilidades de colisión/giro en `objectGeometry.ts`/`rackLayout.ts` y pruebas correspondientes.
+
+### Entrega 4 — Terrarios listos (pendiente)
+- [ ] `src/data/roomTemplates.ts` con Sala de servidores, Oficina, Laboratorio, Biblioteca/archivo, Bodega de evidencia y Sala vacía.
+- [ ] Tarjetas en **Proyectos**/bienvenida; las plantillas no fabrican lecturas manuales ni datos de ensayo.
+- [ ] Pruebas de saneamiento y coherencia de volúmenes/colisiones.
+
+### Entrega 5 — Pre-ensayo (pendiente)
+- [ ] Pestaña **Pre-ensayo** en el simulador: escenarios comparables A/B/C, curva Q–ΔP esperada con banda de incertidumbre, análisis de viabilidad con lenguaje de screening, checklist de preparación/riesgos y plan de medición exportable.
+- [ ] Integración en informe HTML y handoff FanTestic (sin fabricar `.fxml`).
+
+### Entrega 6 — Pulido final (pendiente)
+- [ ] Responsive/accesibilidad de los nuevos flujos, documentación final y pruebas completas.
+
+---
+
+## Archivos clave
+
+- `src/types/rackvol.ts`, `src/db/rackvolDb.ts`, `src/utils/objectGeometry.ts`, `src/utils/calculations.ts`, `src/utils/technicalReport.ts`.
+- `src/data/objectCatalog.ts` (nuevo en Entrega 1); `src/data/roomTemplates.ts` (Entrega 4).
+- `src/scene/builders/roomObjects.ts`, `src/components/modals/*` (Entregas 2–5).
+- `tests/logic.test.ts` (pruebas puras acumulativas).

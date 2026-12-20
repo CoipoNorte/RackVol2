@@ -18,16 +18,17 @@
 
 ---
 
-## 2. Esquema `WorkspaceState` (`version: 3`)
+## 2. Esquema `WorkspaceState` (`version: 4`)
 
 ```ts
 interface WorkspaceState {
-  version: number;               // 3 (WORKSPACE_VERSION)
+  version: number;               // 4 (WORKSPACE_VERSION)
   room: RoomConfig;              // name, width, length, height, protectedHeight (m)
   environment: EnvironmentConfig;// elevationMsnm, humidityMedian/Current, tempMedian/Current
   door: DoorConfig;              // wall, offset, width, height, fanActive
   features: RoomFeaturesConfig;  // falseCeiling, raisedFloor, windows, leaks, hvacUnits, prvs
   racks: RackItem[];             // id, label, width, depth, height, x, z, rotation
+  objects: RoomObject[];         // mobiliario y equipos modelados (nuevo en v4)
   lastRackTemplate: RackDimensions;
   lastCreatedRackId: string | null;
   nextRackNumber: number;
@@ -39,9 +40,31 @@ interface WorkspaceState {
 }
 ```
 
-### Migración v2 → v3
-- `sanitizeWorkspace()` completa los campos ausentes con `createDefaultRoomFeatures()`, `createDefaultPreferences()` y `createDefaultProjectMetadata()`, por lo que los respaldos `.json` y datos de IndexedDB de la versión 2 (o v3 previos sin `project`) se cargan sin perder sala, racks, puerta, gas, preferencias existentes ni `fanTest`.
-- Restricciones de arrays: hasta `24` ventanas, `48` fugas, `16` equipos HVAC y `12` PRV (`ROOM_FEATURE_LIMITS` en `src/types/rackvol.ts`); los IDs duplicados se renombran automáticamente.
+### Migración v2/v3 → v4
+- `sanitizeWorkspace()` completa los campos ausentes con `createDefaultRoomFeatures()`, `createDefaultPreferences()`, `createDefaultProjectMetadata()` y `objects: []`, por lo que los respaldos `.json` y datos de IndexedDB de versiones anteriores se cargan sin perder sala, racks, puerta, gas, preferencias existentes ni `fanTest`.
+- Restricciones de arrays: hasta `24` ventanas, `48` fugas, `16` equipos HVAC, `12` PRV y `300` objetos (`ROOM_FEATURE_LIMITS` y `ROOM_OBJECT_LIMITS` en `src/types/rackvol.ts`); los IDs duplicados se renombran automáticamente.
+
+### `RoomObject` (v4) — mobiliario y equipos
+```ts
+interface RoomObject {
+  id: string;
+  presetId: string;              // id de OBJECT_PRESETS (o 'custom')
+  label: string;                 // máx. 40
+  category: 'oficina' | 'computo' | 'electrodomestico' | 'laboratorio' | 'biblioteca' | 'bodega';
+  width: number; depth: number; height: number; // caja envolvente (m)
+  x: number; z: number; rotation: number;       // posición y giro (grados)
+  elevation: number;             // altura de la base sobre piso terminado (m)
+  footprint: 'box' | 'l-shape' | 'cylinder';
+  volumeMode: 'preset' | 'solid' | 'none' | 'custom';
+  volumeM3: number;              // volumen desplazado efectivo
+  notes?: string;                // máx. 160
+}
+```
+- Catálogo puro en `src/data/objectCatalog.ts` (`OBJECT_PRESETS`, `OBJECT_CATEGORY_META`, `getObjectPreset`): escritorios, mesas redondas/en L, cómputo, electrodomésticos, laboratorio, biblioteca y bodega de evidencia.
+- `src/utils/objectGeometry.ts`: `computeObjectDisplacedVolume()` (`none` → 0, `solid` → caja envolvente, `preset`/`custom` → `volumeM3`), `objectVolumeWithinHeight()` (fracción vertical dentro de la altura protegida respetando `elevation`) y `getObjectFootprintRects()` (huella `box`, dos rectángulos para `l-shape`, envolvente para `cylinder`).
+- Saneamiento (`sanitizeRoomObjects` en `rackvolDb.ts`): dimensiones acotadas a `ROOM_OBJECT_LIMITS` y al recinto, posición dentro de la sala, rotación normalizada, defaults tomados del preset cuando faltan, `solid`/`none` recalculan su volumen y `custom` se acota a `0..1000 m³`. Si un campo válido difiere del preset (p. ej. `volumeMode: 'custom'`), se respeta.
+- Volumen: `computeRoomMetrics(room, racks, features, objects)` expone `objectsVolume` y `protectedObjectsVolume`, que se restan de `netVolume` y `protectedNetVolume`; la ocupación incluye racks + HVAC + objetos. Las métricas de reportes texto/TSV y el informe HTML incluyen inventario y resumen por categoría.
+- **Pendiente (otras entregas):** UI de inventario, render 3D/edición y plantillas de terrario. La UI actual aún no crea `objects`, pero el estado ya persiste, sanea, calcula y reporta los objetos importados o cargados de versiones futuras.
 
 ### `ProjectMetadata` (v3)
 | Campo | Saneado (`rackvolDb.ts`) | Default | Uso |
@@ -114,8 +137,8 @@ interface WorkspaceState {
    - Columnas exportadas: `standard, direction, induced_pressure_Pa, fan_flow_m3h, source, baseline_Pa, inside_temp_C, outside_temp_C`.
    - El parser de importación (`parseReadingsText`) acepta separador `,`, `;` o `\t`, omite encabezados textuales, detecta `pressurize`/`depressurize` (o `+`/`-`), interpreta presión negativa como despresurización y convierte decimales con coma. Las filas importadas siempre se marcan `source: 'manual'`.
 3. **Ficha técnica (`SummaryModal.tsx` / `calculations.ts`):**
-   - Texto plano, TSV para Excel/Sheets y JSON completo; incluye métricas de plenums, altura útil/protegida efectiva, advertencias de estructura, ventanas (pared, offset, dimensiones y antepecho), fugas (ubicación, área, zona inferior/superior, comentario, totales y F propuesto), equipos HVAC (tipo, montaje, dimensiones, posición, resta de volumen) y PRV (ubicación, cantidad, área unitaria/total y presión de apertura). El inventario de fugas es informativo y no sustituye EqLA₁₀.
-   - **Informe técnico HTML** (`src/utils/technicalReport.ts`, botón **Informe HTML** en la ficha): documento autocontenido sin recursos externos, con aviso de honestidad técnica, resumen de métricas, estructura/elementos del recinto, racks, lecturas manual/DEMO etiquetadas, metadatos, anexo textual y botón de imprimir/guardar PDF (`@media print`). El nombre de archivo se sanea (`technicalReportFileName`).
+   - Texto plano, TSV para Excel/Sheets y JSON completo; incluye métricas de plenums, altura útil/protegida efectiva, advertencias de estructura, ventanas (pared, offset, dimensiones y antepecho), fugas (ubicación, área, zona inferior/superior, comentario, totales y F propuesto), equipos HVAC (tipo, montaje, dimensiones, posición, resta de volumen), PRV (ubicación, cantidad, área unitaria/total y presión de apertura) y mobiliario/equipos `objects` (categoría, preset, dimensiones, volumen desplazado, elevación, posición y notas). El inventario de fugas y el volumen de mobiliario son informativos/estimados y no sustituyen EqLA₁₀ ni una medición en sitio.
+   - **Informe técnico HTML** (`src/utils/technicalReport.ts`, botón **Informe HTML** en la ficha): documento autocontenido sin recursos externos, con aviso de honestidad técnica, resumen de métricas, estructura/elementos del recinto, racks, inventario de mobiliario/equipos y resumen por categoría, lecturas manual/DEMO etiquetadas, metadatos, anexo textual y botón de imprimir/guardar PDF (`@media print`). El nombre de archivo se sanea (`technicalReportFileName`).
    - Las ventanas y fugas se editan en la pestaña **Ventanas y fugas** de `RoomModal.tsx` (`RoomOpeningsPanel.tsx`). Al guardar el recinto o cambiar la puerta, `adjustOpeningsToDoor()` desplaza las aberturas que invaden el vano de la puerta. El botón **Usar fugas configuradas como F** copia la fracción inferior propuesta a `fanTest.lowerLeakageFraction`, acotada al rango del modelo (`0.15..0.50`) y con confirmación.
 4. **Traspaso FanTestic Integrity (`src/utils/fantestic.ts` / `SummaryModal.tsx`):**
    - Guía de campos en texto plano (copiar/`.txt`), JSON estructurado `rackvol-fantestic-handoff/2` (`.json`) y CSV de lecturas Q-P `direction, induced_pressure_Pa, flow_m3h` con signo FanTestic (solo `source: 'manual'`; las DEMO se excluyen).

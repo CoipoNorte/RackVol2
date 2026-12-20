@@ -6,9 +6,15 @@ import {
   RoomConfig,
   RoomFeaturesConfig,
   RoomMetrics,
+  RoomObject,
   WALL_META,
   WorkspaceState,
 } from '../types/rackvol';
+import { OBJECT_CATEGORY_META } from '../data/objectCatalog';
+import {
+  computeObjectDisplacedVolume,
+  objectVolumeWithinHeight,
+} from './objectGeometry';
 import { computeFanTestResults } from './physics';
 import { computeRoomFeatureSummary } from './roomFeatures';
 import { computeVentingEstimate, solveMaxAllowableEla10 } from './ventingModel';
@@ -30,7 +36,8 @@ export function computeRackVolume(rack: Pick<RackItem, 'width' | 'depth' | 'heig
 export function computeRoomMetrics(
   room: RoomConfig,
   racks: RackItem[],
-  features?: RoomFeaturesConfig
+  features?: RoomFeaturesConfig,
+  objects: RoomObject[] = []
 ): RoomMetrics {
   const width = Math.max(0, room.width);
   const length = Math.max(0, room.length);
@@ -96,14 +103,23 @@ export function computeRoomMetrics(
     }
   }
 
+  let objectsVolume = 0;
+  let protectedObjectsVolume = 0;
+  for (const object of objects) {
+    objectsVolume += computeObjectDisplacedVolume(object);
+    protectedObjectsVolume += objectVolumeWithinHeight(object, protectedH);
+  }
+
   const hvacVolume = featureSummary?.hvacOccupiedVolume ?? 0;
-  const netVolume = Math.max(0, grossVolume - racksVolume - hvacVolume);
+  const netVolume = Math.max(0, grossVolume - racksVolume - hvacVolume - objectsVolume);
   const protectedNetVolume = Math.max(
     0,
-    protectedGrossVolume - protectedRacksVolume - hvacVolume
+    protectedGrossVolume - protectedRacksVolume - hvacVolume - protectedObjectsVolume
   );
   const occupancyPct =
-    grossVolume > 0 ? Math.min(100, ((racksVolume + hvacVolume) / grossVolume) * 100) : 0;
+    grossVolume > 0
+      ? Math.min(100, ((racksVolume + hvacVolume + objectsVolume) / grossVolume) * 100)
+      : 0;
 
   return {
     grossVolume,
@@ -130,6 +146,8 @@ export function computeRoomMetrics(
     plenumVolume,
     includedPlenumVolume,
     hvacVolume,
+    objectsVolume,
+    protectedObjectsVolume,
     prvInstalledAreaCm2: featureSummary?.prvInstalledAreaCm2 ?? 0,
     featureWarnings: featureSummary?.warnings ?? [],
   };
@@ -137,6 +155,7 @@ export function computeRoomMetrics(
 
 export function buildTextReport(state: WorkspaceState, metrics: RoomMetrics): string {
   const { room, environment, door, racks, gasAgent } = state;
+  const objects = state.objects ?? [];
   const ftRes = computeFanTestResults(room, metrics, environment, state.fanTest, gasAgent);
   const maxEla = solveMaxAllowableEla10(
     room,
@@ -216,8 +235,9 @@ export function buildTextReport(state: WorkspaceState, metrics: RoomMetrics): st
     ``,
     `[Volúmenes]`,
     `Volumen bruto: ${fmtNum(metrics.grossVolume)} m³`,
-    `Volumen ocupado por racks (${racks.length}): ${fmtNum(metrics.racksVolume)} m³ (${fmtNum(metrics.occupancyPct, 1)}%)`,
+    `Volumen ocupado por racks (${racks.length}): ${fmtNum(metrics.racksVolume)} m³ (${fmtNum(metrics.occupancyPct, 1)}% de ocupación total)`,
     `Volumen ocupado por HVAC restado: ${fmtNum(metrics.hvacVolume)} m³`,
+    `Volumen ocupado por mobiliario/equipos (${objects.length}): ${fmtNum(metrics.objectsVolume)} m³ (${fmtNum(metrics.protectedObjectsVolume)} m³ dentro de la altura protegida)`,
     `Volumen neto: ${fmtNum(metrics.netVolume)} m³`,
     `Volumen neto protegido (piso terminado → ${fmtNum(metrics.effectiveProtectedHeight)} m): ${fmtNum(metrics.protectedNetVolume)} m³`,
     metrics.tallestRack
@@ -267,11 +287,23 @@ export function buildTextReport(state: WorkspaceState, metrics: RoomMetrics): st
     }
   }
 
+  if (objects.length > 0) {
+    lines.push(``, `[Inventario de Mobiliario y Equipos (${objects.length})]`);
+    for (const o of objects) {
+      const category = OBJECT_CATEGORY_META[o.category]?.short ?? o.category;
+      const notes = o.notes ? ` · ${o.notes}` : '';
+      lines.push(
+        `- Objeto ${o.label} (${category} · ${o.presetId}): ${fmtNum(o.width)} × ${fmtNum(o.depth)} × ${fmtNum(o.height)} m · huella ${o.footprint} · base Y=${fmtNum(o.elevation)} m · ${fmtNum(computeObjectDisplacedVolume(o), 3)} m³ (${o.volumeMode}) · pos ${fmtNum(o.x)}, ${fmtNum(o.z)} m · ${Math.round(o.rotation)}°${notes}`
+      );
+    }
+  }
+
   return lines.join('\n');
 }
 
 export function buildTsvReport(state: WorkspaceState, metrics: RoomMetrics): string {
   const { room, environment, door, racks, gasAgent, features } = state;
+  const objects = state.objects ?? [];
   const featureSummary = computeRoomFeatureSummary(room, features);
   const ftRes = computeFanTestResults(room, metrics, environment, state.fanTest, gasAgent);
   const maxEla = solveMaxAllowableEla10(
@@ -316,6 +348,9 @@ export function buildTsvReport(state: WorkspaceState, metrics: RoomMetrics): str
     ['Área de ventanas', fmtNum(featureSummary.windowArea), 'm²'],
     ['Equipos HVAC configurados', String(features.hvacUnits.length), 'u'],
     ['Volumen HVAC restado', fmtNum(metrics.hvacVolume), 'm³'],
+    ['Objetos de mobiliario/equipos', String(objects.length), 'u'],
+    ['Volumen mobiliario/equipos', fmtNum(metrics.objectsVolume), 'm³'],
+    ['Volumen mobiliario/equipos protegido', fmtNum(metrics.protectedObjectsVolume), 'm³'],
     ['PRV configuradas', String(features.prvs.length), 'u'],
     ['Área PRV instalada', fmtNum(metrics.prvInstalledAreaCm2, 1), 'cm²'],
     [
@@ -407,6 +442,14 @@ export function buildTsvReport(state: WorkspaceState, metrics: RoomMetrics): str
           : `Techo · ΔX ${fmtNum(p.offset)} m`
       } · ${p.count} × ${fmtNum(p.areaCm2, 1)} cm² · apertura ${fmtNum(p.openPressurePa, 0)} Pa`,
       'cm²',
+    ]);
+  }
+  for (const o of objects) {
+    const category = OBJECT_CATEGORY_META[o.category]?.short ?? o.category;
+    rows.push([
+      `Objeto · ${o.label}`,
+      `${category} · ${o.presetId} · ${fmtNum(o.width)}×${fmtNum(o.depth)}×${fmtNum(o.height)} m · huella ${o.footprint} · base Y=${fmtNum(o.elevation)} m · X ${fmtNum(o.x)} m · Z ${fmtNum(o.z)} m · rot ${Math.round(o.rotation)}° · ${fmtNum(computeObjectDisplacedVolume(o), 3)} m³ (${o.volumeMode})${o.notes ? ` · ${o.notes}` : ''}`,
+      'm³',
     ]);
   }
   for (const reading of state.fanTest.readings) {

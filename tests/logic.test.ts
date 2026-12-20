@@ -3,9 +3,21 @@ import test from 'node:test';
 import {
   createDefaultPreferences,
   createDefaultWorkspace,
+  WORKSPACE_VERSION,
   type FanTestReading,
+  type RoomObject,
   type WorkspaceState,
 } from '../src/types/rackvol';
+import {
+  getObjectPreset,
+  OBJECT_CATEGORY_META,
+  OBJECT_PRESETS,
+} from '../src/data/objectCatalog';
+import {
+  computeObjectDisplacedVolume,
+  getObjectFootprintRects,
+  objectVolumeWithinHeight,
+} from '../src/utils/objectGeometry';
 import { sanitizeWorkspace } from '../src/db/rackvolDb';
 import {
   buildTextReport,
@@ -661,4 +673,236 @@ test('segmento 7: remapeo de atajos, conflictos y grupos desactivados', () => {
   });
   assert.deepEqual(ws.preferences.keyboard.disabledGroups, ['racks']);
   assert.equal(ws.preferences.keyboard.bindings.rotateCW, 'K');
+});
+
+test('entrega 1: catálogo de objetos, volumen en métricas, persistencia v4 y reportes', () => {
+  // Catálogo puro: ids únicos, medidas válidas y volumen realista <= caja envolvente.
+  const ids = new Set(OBJECT_PRESETS.map((p) => p.id));
+  assert.equal(ids.size, OBJECT_PRESETS.length);
+  assert.ok(OBJECT_PRESETS.length >= 30);
+  for (const preset of OBJECT_PRESETS) {
+    assert.ok(OBJECT_CATEGORY_META[preset.category]);
+    assert.ok(preset.width > 0 && preset.depth > 0 && preset.height > 0, preset.id);
+    assert.ok(preset.displacedVolumeM3 > 0, preset.id);
+    assert.ok(
+      preset.displacedVolumeM3 <= preset.width * preset.depth * preset.height + 1e-9,
+      `${preset.id} no debe superar su caja envolvente`
+    );
+  }
+  const lDesk = getObjectPreset('escritorio-l');
+  assert.ok(lDesk && lDesk.footprint === 'l-shape');
+  const lRects = getObjectFootprintRects(lDesk);
+  assert.equal(lRects.length, 2);
+  const lArea = lRects.reduce((sum, r) => sum + r.width * r.depth, 0);
+  assert.ok(lArea < lDesk.width * lDesk.depth);
+  assert.equal(getObjectFootprintRects(getObjectPreset('mesa-redonda-120')!).length, 1);
+
+  // Migración: un estado v3 sin `objects` se completa con [] y versión actual.
+  const base = createDefaultWorkspace();
+  assert.equal(base.version, WORKSPACE_VERSION);
+  assert.equal(WORKSPACE_VERSION, 4);
+  assert.deepEqual(base.objects, []);
+  const legacy: Record<string, unknown> = { ...base, version: 3 };
+  delete legacy.objects;
+  const migrated = sanitizeWorkspace(legacy);
+  assert.equal(migrated.version, WORKSPACE_VERSION);
+  assert.deepEqual(migrated.objects, []);
+
+  // Saneamiento de objetos: defaults de preset, límites, deduplicación de ids,
+  // recálculo de solid/none y preservación de custom.
+  const dirty = {
+    ...base,
+    room: { ...base.room, width: 4, length: 5, height: 3, protectedHeight: 2 },
+    objects: [
+      {
+        id: 'dup',
+        presetId: 'escritorio-individual',
+        label: '  Escritorio  ',
+        x: 99,
+        z: -5,
+        rotation: 450,
+        elevation: 99,
+        notes: '  Nota de campo  ',
+      },
+      {
+        id: 'dup',
+        presetId: 'mesa-redonda-120',
+        label: 'Mesa',
+        x: 2,
+        z: 2,
+        rotation: -90,
+        volumeMode: 'solid',
+        footprint: 'cylinder',
+        category: 'oficina',
+      },
+      {
+        presetId: 'escritorio-l',
+        label: 'L',
+        x: 1,
+        z: 1,
+        volumeMode: 'custom',
+        volumeM3: 99999,
+      },
+      { presetId: 'torre-pc', label: 'PC', x: 1, z: 1, volumeMode: 'none', volumeM3: 5 },
+      {
+        presetId: 'inventado',
+        label: 'Misterio',
+        category: 'inventado',
+        footprint: 'inventado',
+        volumeMode: 'inventado',
+        width: 0.01,
+        depth: 999,
+        height: 0.001,
+        x: 2,
+        z: 2,
+        volumeM3: -4,
+      },
+      null,
+    ],
+  };
+  const clean = sanitizeWorkspace(dirty);
+  assert.equal(clean.objects.length, 5);
+  assert.notEqual(clean.objects[0].id, clean.objects[1].id);
+
+  const deskObj = clean.objects[0];
+  assert.equal(deskObj.label, 'Escritorio');
+  assert.equal(deskObj.category, 'oficina');
+  assert.equal(deskObj.footprint, 'box');
+  assert.equal(deskObj.volumeMode, 'preset');
+  near(deskObj.width, 1.2);
+  near(deskObj.depth, 0.6);
+  near(deskObj.height, 0.75);
+  near(deskObj.volumeM3, 0.08);
+  near(deskObj.x, 4);
+  near(deskObj.z, 0);
+  near(deskObj.rotation, 90);
+  near(deskObj.elevation, 3);
+  assert.equal(deskObj.notes, 'Nota de campo');
+
+  const solidObj = clean.objects[1];
+  assert.equal(solidObj.footprint, 'cylinder');
+  assert.equal(solidObj.volumeMode, 'solid');
+  near(computeObjectDisplacedVolume(solidObj), 1.2 * 1.2 * 0.75);
+
+  const customObj = clean.objects[2];
+  assert.equal(customObj.footprint, 'l-shape');
+  near(customObj.volumeM3, 1000);
+
+  assert.equal(clean.objects[3].volumeMode, 'none');
+  near(computeObjectDisplacedVolume(clean.objects[3]), 0);
+
+  const unknownObj = clean.objects[4];
+  assert.equal(unknownObj.category, 'oficina');
+  assert.equal(unknownObj.footprint, 'box');
+  assert.equal(unknownObj.volumeMode, 'solid');
+  near(unknownObj.width, 0.05);
+  near(unknownObj.depth, 5);
+  near(unknownObj.height, 0.02);
+  near(unknownObj.volumeM3, 0.05 * 5 * 0.02);
+
+  // Volumen en métricas: objetos restan del neto y del neto protegido según elevación.
+  const room = { name: 'Oficina', width: 4, length: 5, height: 3, protectedHeight: 2 };
+  const objects: RoomObject[] = [
+    {
+      id: 'o1',
+      presetId: 'escritorio-individual',
+      label: 'Escritorio',
+      category: 'oficina',
+      width: 1.2,
+      depth: 0.6,
+      height: 0.75,
+      x: 1,
+      z: 1,
+      rotation: 0,
+      elevation: 0,
+      footprint: 'box',
+      volumeMode: 'preset',
+      volumeM3: 0.08,
+    },
+    {
+      id: 'o2',
+      presetId: 'torre-pc',
+      label: 'Torre',
+      category: 'computo',
+      width: 0.2,
+      depth: 0.45,
+      height: 0.45,
+      x: 1,
+      z: 1,
+      rotation: 0,
+      elevation: 0.75,
+      footprint: 'box',
+      volumeMode: 'preset',
+      volumeM3: 0.035,
+    },
+    {
+      id: 'o3',
+      presetId: 'estanteria-metalica',
+      label: 'Estante alto',
+      category: 'bodega',
+      width: 1.2,
+      depth: 0.5,
+      height: 1,
+      x: 2,
+      z: 2,
+      rotation: 0,
+      elevation: 1.5,
+      footprint: 'box',
+      volumeMode: 'custom',
+      volumeM3: 0.4,
+    },
+  ];
+  near(objectVolumeWithinHeight(objects[2], 2), 0.2);
+  near(objectVolumeWithinHeight(objects[2], 1.2), 0);
+
+  const baseMetrics = computeRoomMetrics(room, [], base.features);
+  const metrics = computeRoomMetrics(room, [], base.features, objects);
+  near(metrics.objectsVolume, 0.08 + 0.035 + 0.4);
+  near(metrics.protectedObjectsVolume, 0.08 + 0.035 + 0.2);
+  near(baseMetrics.netVolume - metrics.netVolume, metrics.objectsVolume);
+  near(baseMetrics.protectedNetVolume - metrics.protectedNetVolume, metrics.protectedObjectsVolume);
+  assert.ok(metrics.occupancyPct > baseMetrics.occupancyPct);
+
+  // Reportes texto/TSV y HTML incluyen inventario, volumen y escape de etiquetas.
+  const reportState = createDefaultWorkspace();
+  reportState.objects = sanitizeWorkspace({
+    ...reportState,
+    room: reportState.room,
+    objects: [
+      {
+        id: 'o1',
+        presetId: 'escritorio-individual',
+        label: 'Escritorio <b>1</b>',
+        x: 1,
+        z: 1,
+        notes: 'Junto a la ventana',
+      },
+    ],
+  }).objects;
+  const reportMetrics = computeRoomMetrics(
+    reportState.room,
+    reportState.racks,
+    reportState.features,
+    reportState.objects
+  );
+  const text = buildTextReport(reportState, reportMetrics);
+  assert.match(text, /Volumen ocupado por mobiliario\/equipos \(1\): 0\.08 m³/);
+  assert.match(text, /\[Inventario de Mobiliario y Equipos \(1\)\]/);
+  assert.match(text, /Objeto Escritorio <b>1<\/b> \(Oficina · escritorio-individual\)/);
+  assert.match(text, /Junto a la ventana/);
+
+  const tsv = buildTsvReport(reportState, reportMetrics);
+  assert.match(tsv, /Objetos de mobiliario\/equipos\t1\tu/);
+  assert.match(tsv, /Volumen mobiliario\/equipos\t0\.08\tm³/);
+  assert.match(tsv, /Objeto · Escritorio <b>1<\/b>/);
+
+  const html = buildTechnicalReportHtml(
+    reportState,
+    reportMetrics,
+    new Date('2026-12-19T12:00:00Z')
+  );
+  assert.match(html, /Volumen mobiliario\/equipos/);
+  assert.match(html, /Mobiliario y equipos del recinto \(1\)/);
+  assert.match(html, /Escritorio &lt;b&gt;1&lt;\/b&gt;/);
+  assert.match(html, /Resumen por categoría: Oficina: 1 u/);
 });

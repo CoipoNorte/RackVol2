@@ -124,7 +124,7 @@ Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` completado y desplegado.
 | Archivo | Segmentos | Motivo |
 | --- | --- | --- |
 | `src/types/rackvol.ts` | 0–7 | Tipos, defaults y versionado |
-| `src/db/rackvolDb.ts` | 0–7 | Sanitización/migración v3 |
+| `src/db/rackvolDb.ts` | 0–7 | Sanitización/migración v4 |
 | `src/utils/roomFeatures.ts` (nuevo) | 0, 4–6 | Agregados de plenums, fugas, PRV |
 | `src/utils/shortcuts.ts` / hook (nuevo) | 0, 2, 3, 7 | Catálogo y gestión de teclado |
 | `src/utils/rackLayout.ts` | 3 | Snap, nudge, validación de colisiones |

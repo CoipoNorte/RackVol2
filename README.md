@@ -37,7 +37,7 @@ Aplicación web 3D interactiva (construida con **Three.js**, **React**, **TypeSc
   - Metadatos del proyecto editables desde la ficha (edificio, dirección, cliente, operador, fecha/hora, ubicación del operador, base del volumen inundado y método de hold).
   - **No genera `.fxml`**: ese archivo debe crearlo y validarlo FanTestic Integrity; RackVol no sustituye al software licenciado ni al AHJ.
 - **Persistencia, multi-proyecto y respaldo:**
-  - Autoguardado en `IndexedDB` (con fallback a `localStorage`) bajo esquema `WorkspaceState` v3.
+  - Autoguardado en `IndexedDB` (con fallback a `localStorage`) bajo esquema `WorkspaceState` v4 (incluye `objects` para mobiliario y equipos del recinto).
   - Cartera de proyectos: crear, abrir, renombrar, duplicar y eliminar proyectos desde **Proyectos** en la barra superior.
   - Historial global **Deshacer/Rehacer** (`Ctrl/Cmd+Z`, `Ctrl/Cmd+Shift+Z` / `Ctrl/Cmd+Y`) hasta 50 pasos de contenido.
   - Importación/exportación del proyecto completo en JSON y **Informe técnico HTML** autocontenido e imprimible/guardable como PDF desde la ficha.
