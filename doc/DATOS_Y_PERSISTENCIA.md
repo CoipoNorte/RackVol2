@@ -4,8 +4,15 @@
 
 | Almacén | Nombre / Clave | Uso |
 | --- | --- | --- |
-| `IndexedDB` (primario) | DB `rackvol_db` · v`1` · store `workspace` · key `active_project` | Proyecto completo `WorkspaceState`. |
-| `localStorage` (respaldo) | `rackvol_workspace_fallback_v1` | Fallback automático si `IndexedDB` falla o está bloqueado. |
+| `IndexedDB` (primario) | DB `rackvol_db` · v`1` · store `workspace` · key `active_project` | Proyecto activo completo `WorkspaceState` (compatibilidad). |
+| `IndexedDB` (multi-proyecto) | mismas DB/store · keys `current_project_id`, `projects_index` y `project:<id>` | ID del proyecto activo, índice `ProjectSummary[]` y snapshot de cada proyecto. |
+| `localStorage` (respaldo) | `rackvol_workspace_fallback_v1`, `rackvol_active_project_id_v1`, `rackvol_projects_index_v1`, `rackvol_project_v1:<id>` | Fallback automático si `IndexedDB` falla o está bloqueado. |
+
+### Multi-proyecto e historial
+- `src/utils/projects.ts` define `ProjectSummary { id, name, updatedAt, rackCount }`, `createProjectWorkspace()` (recinto por defecto sin racks ni ensayos previos, conservando preferencias UI), `duplicateProjectWorkspace()` y `sanitizeProjectName()`.
+- `rackvolDb.ts` expone `loadWorkspace()` (devuelve `{ state, backend, isNew, projectId, projects }`), `saveWorkspace(state, projectId)`, `saveProjectSnapshot(state, projectId)`, `listProjects()`, `loadProjectState(id)` y `deleteProjectState(id)`. Los datos legacy de `active_project` se migran automáticamente al proyecto `default`.
+- El proyecto activo se autoguarda con debounce de 180 ms; al cambiar/crear/eliminar proyecto se vacía el guardado pendiente y se guarda primero el proyecto actual. El borrado exige al menos un proyecto restante.
+- `src/hooks/useWorkspaceHistory.ts` mantiene hasta 50 instantáneas de contenido (los cambios solo de `preferences` no entran al historial). `Ctrl/Cmd+Z` deshace y `Ctrl/Cmd+Shift+Z` o `Ctrl/Cmd+Y` rehace; cambiar de proyecto limpia el historial.
 | `localStorage` (quiz) | `rackvol_quiz_best_v1` | Mejor puntuación del quiz diagnóstico (`0..10`). |
 | Memoria (último recurso) | Estado React | Si ambos almacenes fallan (p. ej. iframe restringido). |
 
@@ -107,7 +114,8 @@ interface WorkspaceState {
    - Columnas exportadas: `standard, direction, induced_pressure_Pa, fan_flow_m3h, source, baseline_Pa, inside_temp_C, outside_temp_C`.
    - El parser de importación (`parseReadingsText`) acepta separador `,`, `;` o `\t`, omite encabezados textuales, detecta `pressurize`/`depressurize` (o `+`/`-`), interpreta presión negativa como despresurización y convierte decimales con coma. Las filas importadas siempre se marcan `source: 'manual'`.
 3. **Ficha técnica (`SummaryModal.tsx` / `calculations.ts`):**
-   - Texto plano, TSV para Excel/Sheets y JSON completo; incluye métricas de plenums, altura útil/protegida efectiva, advertencias de estructura, ventanas (pared, offset, dimensiones y antepecho) y fugas (ubicación, área, zona inferior/superior, comentario, totales y F propuesto). El inventario de fugas es informativo y no sustituye EqLA₁₀.
+   - Texto plano, TSV para Excel/Sheets y JSON completo; incluye métricas de plenums, altura útil/protegida efectiva, advertencias de estructura, ventanas (pared, offset, dimensiones y antepecho), fugas (ubicación, área, zona inferior/superior, comentario, totales y F propuesto), equipos HVAC (tipo, montaje, dimensiones, posición, resta de volumen) y PRV (ubicación, cantidad, área unitaria/total y presión de apertura). El inventario de fugas es informativo y no sustituye EqLA₁₀.
+   - **Informe técnico HTML** (`src/utils/technicalReport.ts`, botón **Informe HTML** en la ficha): documento autocontenido sin recursos externos, con aviso de honestidad técnica, resumen de métricas, estructura/elementos del recinto, racks, lecturas manual/DEMO etiquetadas, metadatos, anexo textual y botón de imprimir/guardar PDF (`@media print`). El nombre de archivo se sanea (`technicalReportFileName`).
    - Las ventanas y fugas se editan en la pestaña **Ventanas y fugas** de `RoomModal.tsx` (`RoomOpeningsPanel.tsx`). Al guardar el recinto o cambiar la puerta, `adjustOpeningsToDoor()` desplaza las aberturas que invaden el vano de la puerta. El botón **Usar fugas configuradas como F** copia la fracción inferior propuesta a `fanTest.lowerLeakageFraction`, acotada al rango del modelo (`0.15..0.50`) y con confirmación.
 4. **Traspaso FanTestic Integrity (`src/utils/fantestic.ts` / `SummaryModal.tsx`):**
    - Guía de campos en texto plano (copiar/`.txt`), JSON estructurado `rackvol-fantestic-handoff/2` (`.json`) y CSV de lecturas Q-P `direction, induced_pressure_Pa, flow_m3h` con signo FanTestic (solo `source: 'manual'`; las DEMO se excluyen).

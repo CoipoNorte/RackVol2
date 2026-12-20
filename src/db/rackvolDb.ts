@@ -37,12 +37,23 @@ import {
 } from '../types/rackvol';
 import { clampDoorToRoom, normalizeAngle } from '../utils/rackLayout';
 import { clampHvacUnitToRoom } from '../utils/roomFeatures';
+import {
+  ProjectSummary,
+  sanitizeProjectName,
+  summarizeProject,
+} from '../utils/projects';
 
 const DB_NAME = 'rackvol_db';
 const DB_VERSION = 1;
 const STORE_NAME = 'workspace';
 const ACTIVE_KEY = 'active_project';
+const CURRENT_PROJECT_KEY = 'current_project_id';
+const PROJECTS_INDEX_KEY = 'projects_index';
+const PROJECT_PREFIX = 'project:';
 const FALLBACK_KEY = 'rackvol_workspace_fallback_v1';
+const LOCAL_PROJECTS_KEY = 'rackvol_projects_index_v1';
+const LOCAL_PROJECT_PREFIX = 'rackvol_project_v1:';
+const LOCAL_ACTIVE_ID_KEY = 'rackvol_active_project_id_v1';
 
 export type StorageBackend = 'indexeddb' | 'localstorage' | 'memory';
 
@@ -621,64 +632,279 @@ function openDb(): Promise<IDBDatabase> {
   return dbPromise;
 }
 
-export async function loadWorkspace(): Promise<{
+function normalizeProjectIndex(raw: unknown): ProjectSummary[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: ProjectSummary[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const id = typeof obj.id === 'string' ? obj.id.trim().slice(0, 80) : '';
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out.push({
+      id,
+      name: sanitizeProjectName(obj.name, 'Proyecto'),
+      updatedAt:
+        typeof obj.updatedAt === 'string' && obj.updatedAt
+          ? obj.updatedAt
+          : new Date().toISOString(),
+      rackCount:
+        typeof obj.rackCount === 'number' && Number.isFinite(obj.rackCount)
+          ? Math.max(0, Math.floor(obj.rackCount))
+          : 0,
+    });
+  }
+  return out;
+}
+
+function upsertProjectSummary(
+  projects: ProjectSummary[],
+  summary: ProjectSummary
+): ProjectSummary[] {
+  const idx = projects.findIndex((p) => p.id === summary.id);
+  if (idx < 0) return [...projects, summary];
+  const next = projects.slice();
+  next[idx] = summary;
+  return next;
+}
+
+function idbGet<T>(db: IDBDatabase, key: string): Promise<T | undefined> {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readonly');
+    const req = tx.objectStore(STORE_NAME).get(key);
+    req.onsuccess = () => resolve(req.result as T | undefined);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+function idbPut(db: IDBDatabase, entries: Array<[string, unknown]>): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    const store = tx.objectStore(STORE_NAME);
+    for (const [key, value] of entries) {
+      store.put(value, key);
+    }
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
+}
+
+function readLocalIndex(): ProjectSummary[] {
+  try {
+    const raw = window.localStorage.getItem(LOCAL_PROJECTS_KEY);
+    return raw ? normalizeProjectIndex(JSON.parse(raw)) : [];
+  } catch {
+    return [];
+  }
+}
+
+export interface LoadedWorkspace {
   state: WorkspaceState;
   backend: StorageBackend;
   isNew: boolean;
-}> {
+  projectId: string;
+  projects: ProjectSummary[];
+}
+
+export async function loadWorkspace(): Promise<LoadedWorkspace> {
   try {
     const db = await openDb();
-    const record = await new Promise<unknown>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readonly');
-      const store = tx.objectStore(STORE_NAME);
-      const req = store.get(ACTIVE_KEY);
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
-    });
+    const [record, currentIdRaw, indexRaw] = await Promise.all([
+      idbGet<unknown>(db, ACTIVE_KEY),
+      idbGet<unknown>(db, CURRENT_PROJECT_KEY),
+      idbGet<unknown>(db, PROJECTS_INDEX_KEY),
+    ]);
 
     if (record) {
-      return { state: sanitizeWorkspace(record), backend: 'indexeddb', isNew: false };
+      const state = sanitizeWorkspace(record);
+      const projectId =
+        typeof currentIdRaw === 'string' && currentIdRaw.trim()
+          ? currentIdRaw.trim().slice(0, 80)
+          : 'default';
+      let projects = normalizeProjectIndex(indexRaw);
+      const existing = await idbGet<unknown>(db, `${PROJECT_PREFIX}${projectId}`);
+      if (!projects.some((p) => p.id === projectId)) {
+        projects = upsertProjectSummary(projects, summarizeProject(projectId, state));
+      }
+      if (!existing || projects.length !== (Array.isArray(indexRaw) ? indexRaw.length : 0)) {
+        await idbPut(db, [
+          [PROJECTS_INDEX_KEY, projects],
+          [PROJECT_PREFIX + projectId, state],
+          [CURRENT_PROJECT_KEY, projectId],
+        ]);
+      }
+      return { state, backend: 'indexeddb', isNew: false, projectId, projects };
     }
+
     const initial = createDefaultWorkspace();
-    await saveWorkspace(initial);
-    return { state: initial, backend: 'indexeddb', isNew: true };
+    const projectId = 'default';
+    await saveWorkspace(initial, projectId);
+    return {
+      state: initial,
+      backend: 'indexeddb',
+      isNew: true,
+      projectId,
+      projects: [summarizeProject(projectId, initial)],
+    };
   } catch {
     try {
       const raw = window.localStorage.getItem(FALLBACK_KEY);
       if (raw) {
-        return { state: sanitizeWorkspace(JSON.parse(raw)), backend: 'localstorage', isNew: false };
+        const state = sanitizeWorkspace(JSON.parse(raw));
+        const idRaw = window.localStorage.getItem(LOCAL_ACTIVE_ID_KEY);
+        const projectId = idRaw && idRaw.trim() ? idRaw.trim().slice(0, 80) : 'default';
+        let projects = readLocalIndex();
+        const snapshotRaw = window.localStorage.getItem(
+          `${LOCAL_PROJECT_PREFIX}${projectId}`
+        );
+        if (!projects.some((p) => p.id === projectId)) {
+          projects = upsertProjectSummary(projects, summarizeProject(projectId, state));
+          window.localStorage.setItem(LOCAL_PROJECTS_KEY, JSON.stringify(projects));
+        }
+        if (!snapshotRaw) {
+          window.localStorage.setItem(
+            `${LOCAL_PROJECT_PREFIX}${projectId}`,
+            JSON.stringify(state)
+          );
+        }
+        window.localStorage.setItem(LOCAL_ACTIVE_ID_KEY, projectId);
+        return { state, backend: 'localstorage', isNew: false, projectId, projects };
       }
       const initial = createDefaultWorkspace();
+      const projectId = 'default';
       window.localStorage.setItem(FALLBACK_KEY, JSON.stringify(initial));
-      return { state: initial, backend: 'localstorage', isNew: true };
+      window.localStorage.setItem(LOCAL_ACTIVE_ID_KEY, projectId);
+      window.localStorage.setItem(
+        `${LOCAL_PROJECT_PREFIX}${projectId}`,
+        JSON.stringify(initial)
+      );
+      const projects = [summarizeProject(projectId, initial)];
+      window.localStorage.setItem(LOCAL_PROJECTS_KEY, JSON.stringify(projects));
+      return { state: initial, backend: 'localstorage', isNew: true, projectId, projects };
     } catch {
-      return { state: createDefaultWorkspace(), backend: 'memory', isNew: true };
+      const initial = createDefaultWorkspace();
+      return {
+        state: initial,
+        backend: 'memory',
+        isNew: true,
+        projectId: 'default',
+        projects: [summarizeProject('default', initial)],
+      };
     }
   }
 }
 
-export async function saveWorkspace(state: WorkspaceState): Promise<StorageBackend> {
+async function persistProject(
+  state: WorkspaceState,
+  projectId: string,
+  activate: boolean
+): Promise<StorageBackend> {
+  const safeId = projectId.trim().slice(0, 80) || 'default';
   const payload: WorkspaceState = {
     ...state,
     updatedAt: new Date().toISOString(),
   };
+  const summary = summarizeProject(safeId, payload);
   try {
     const db = await openDb();
+    const rawIndex = await idbGet<unknown>(db, PROJECTS_INDEX_KEY);
+    const nextIndex = upsertProjectSummary(normalizeProjectIndex(rawIndex), summary);
+    const entries: Array<[string, unknown]> = [
+      [PROJECT_PREFIX + safeId, payload],
+      [PROJECTS_INDEX_KEY, nextIndex],
+    ];
+    if (activate) {
+      entries.push([ACTIVE_KEY, payload], [CURRENT_PROJECT_KEY, safeId]);
+    }
+    await idbPut(db, entries);
+    return 'indexeddb';
+  } catch {
+    try {
+      const nextIndex = upsertProjectSummary(readLocalIndex(), summary);
+      window.localStorage.setItem(
+        `${LOCAL_PROJECT_PREFIX}${safeId}`,
+        JSON.stringify(payload)
+      );
+      window.localStorage.setItem(LOCAL_PROJECTS_KEY, JSON.stringify(nextIndex));
+      if (activate) {
+        window.localStorage.setItem(FALLBACK_KEY, JSON.stringify(payload));
+        window.localStorage.setItem(LOCAL_ACTIVE_ID_KEY, safeId);
+      }
+      return 'localstorage';
+    } catch {
+      return 'memory';
+    }
+  }
+}
+
+/** Guarda el proyecto activo (payload de compatibilidad + snapshot por proyecto). */
+export async function saveWorkspace(
+  state: WorkspaceState,
+  projectId = 'default'
+): Promise<StorageBackend> {
+  return persistProject(state, projectId, true);
+}
+
+/** Guarda un proyecto sin cambiar el proyecto activo (p. ej. duplicados o renombres). */
+export async function saveProjectSnapshot(
+  state: WorkspaceState,
+  projectId: string
+): Promise<StorageBackend> {
+  return persistProject(state, projectId, false);
+}
+
+export async function listProjects(): Promise<ProjectSummary[]> {
+  try {
+    const db = await openDb();
+    const raw = await idbGet<unknown>(db, PROJECTS_INDEX_KEY);
+    return normalizeProjectIndex(raw);
+  } catch {
+    return readLocalIndex();
+  }
+}
+
+export async function loadProjectState(id: string): Promise<WorkspaceState | null> {
+  const safeId = id.trim().slice(0, 80);
+  if (!safeId) return null;
+  try {
+    const db = await openDb();
+    const record = await idbGet<unknown>(db, `${PROJECT_PREFIX}${safeId}`);
+    return record ? sanitizeWorkspace(record) : null;
+  } catch {
+    try {
+      const raw = window.localStorage.getItem(`${LOCAL_PROJECT_PREFIX}${safeId}`);
+      return raw ? sanitizeWorkspace(JSON.parse(raw)) : null;
+    } catch {
+      return null;
+    }
+  }
+}
+
+export async function deleteProjectState(id: string): Promise<void> {
+  const safeId = id.trim().slice(0, 80);
+  if (!safeId) return;
+  try {
+    const db = await openDb();
+    const rawIndex = await idbGet<unknown>(db, PROJECTS_INDEX_KEY);
+    const nextIndex = normalizeProjectIndex(rawIndex).filter((p) => p.id !== safeId);
+    await idbPut(db, [[PROJECTS_INDEX_KEY, nextIndex]]);
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
-      const store = tx.objectStore(STORE_NAME);
-      store.put(payload, ACTIVE_KEY);
+      tx.objectStore(STORE_NAME).delete(`${PROJECT_PREFIX}${safeId}`);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
       tx.onabort = () => reject(tx.error);
     });
-    return 'indexeddb';
+    return;
   } catch {
     try {
-      window.localStorage.setItem(FALLBACK_KEY, JSON.stringify(payload));
-      return 'localstorage';
+      const nextIndex = readLocalIndex().filter((p) => p.id !== safeId);
+      window.localStorage.setItem(LOCAL_PROJECTS_KEY, JSON.stringify(nextIndex));
+      window.localStorage.removeItem(`${LOCAL_PROJECT_PREFIX}${safeId}`);
     } catch {
-      return 'memory';
+      // Sin persistencia disponible.
     }
   }
 }

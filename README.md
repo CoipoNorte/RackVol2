@@ -17,7 +17,7 @@ Aplicación web 3D interactiva (construida con **Three.js**, **React**, **TypeSc
 - **Visor 3D (Three.js):**
   - Ejes **X** (Ancho, rojo), **Y** (Alto, verde) y **Z** (Largo, azul), cotas, altura protegida y resaltado del rack más alto.
   - Puntos cardinales `N/S/E/O`, puerta/equipo Fan Test con ventilador y manómetro animados.
-  - Estructura 3D de piso falso y cielo falso (plenums, retícula, difusores y marcas de cota).
+  - Estructura 3D de piso falso y cielo falso (plenums, retícula, difusores y marcas de cota), ventanas, fugas inventariadas, equipos HVAC y rejillas PRV.
   - Simulación animada de descarga de gas y de presurización/despresurización (`+Pa` / `-Pa`).
   - Tema claro/oscuro y capas configurables (cotas, grilla, boquillas, cielo/piso falso).
 - **Gestión de racks sin colisiones:**
@@ -36,9 +36,11 @@ Aplicación web 3D interactiva (construida con **Three.js**, **React**, **TypeSc
   - Solo se traspasan lecturas `manual`; las DEMO se excluyen y se contabilizan.
   - Metadatos del proyecto editables desde la ficha (edificio, dirección, cliente, operador, fecha/hora, ubicación del operador, base del volumen inundado y método de hold).
   - **No genera `.fxml`**: ese archivo debe crearlo y validarlo FanTestic Integrity; RackVol no sustituye al software licenciado ni al AHJ.
-- **Persistencia y respaldo:**
+- **Persistencia, multi-proyecto y respaldo:**
   - Autoguardado en `IndexedDB` (con fallback a `localStorage`) bajo esquema `WorkspaceState` v3.
-  - Importación/exportación del proyecto completo en JSON.
+  - Cartera de proyectos: crear, abrir, renombrar, duplicar y eliminar proyectos desde **Proyectos** en la barra superior.
+  - Historial global **Deshacer/Rehacer** (`Ctrl/Cmd+Z`, `Ctrl/Cmd+Shift+Z` / `Ctrl/Cmd+Y`) hasta 50 pasos de contenido.
+  - Importación/exportación del proyecto completo en JSON y **Informe técnico HTML** autocontenido e imprimible/guardable como PDF desde la ficha.
 - **Interfaz y accesibilidad:**
   - Barra superior en carrusel táctil sin título del proyecto.
   - Panel inferior flotante, arrastrable, colapsable y configurable (12 métricas visibles).

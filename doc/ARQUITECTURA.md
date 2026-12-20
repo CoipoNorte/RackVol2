@@ -6,10 +6,14 @@
 | --- | ---: | --- |
 | `src/main.tsx` | 10 | Punto de entrada React (`StrictMode`, monta `App`). |
 | `src/index.css` | 372 | Tailwind v4, `@custom-variant dark`, fuentes (`Inter`, `Space Grotesk`, `JetBrains Mono`), sliders `.rv-range`, scrollbars `.rv-scroll`, utilidades `.rv-no-scrollbar`, estilos CSS2D (`.rv-dim-*`, `.rv-axis-*`, `.rv-door-tag`) y animaciones de modales/toasts. |
-| `src/App.tsx` | 779 | Orquestador central de estado (`WorkspaceState`), carga/guardado debounced en `IndexedDB`, coordinación de modales (`ActiveModal`), simulación activa (`airflowMode`, `gasStatus`), atajo `R`/`Shift+R`, `toasts` y manejo de escenarios/JSON. |
+| `src/App.tsx` | ~1150 | Orquestador central de estado (`useWorkspaceHistory` con deshacer/rehacer global), multi-proyecto (`projects`, `currentProjectId`), carga/guardado debounced en `IndexedDB`, coordinación de modales (`ActiveModal`), simulación activa (`airflowMode`, `gasStatus`), `toasts` y manejo de escenarios/JSON. |
 | `src/types/rackvol.ts` | 706 | Todos los tipos del dominio, límites (`ROOM_LIMITS`, `RACK_LIMITS`), presets de racks, catálogo `GAS_AGENTS` (10 agentes), `LEAK_PROFILES`, `CYLINDER_SPECS`, `INTEGRITY_STANDARD_META`, `createDefault*()`. |
-| `src/db/rackvolDb.ts` | 306 | Persistencia `IndexedDB` (`rackvol_db`), respaldo `localStorage`, respaldo en memoria y `sanitizeWorkspace()`. |
+| `src/db/rackvolDb.ts` | ~780 | Persistencia `IndexedDB` (`rackvol_db`) multi-proyecto (`projects_index`, `project:<id>`), respaldo `localStorage`, respaldo en memoria y `sanitizeWorkspace()`. |
 | `src/hooks/useMediaQuery.ts` | 23 | Hook reactivo sobre `window.matchMedia`. |
+| `src/hooks/useWorkspaceHistory.ts` | ~115 | Historial global de hasta 50 instantáneas para deshacer/rehacer (excluye cambios solo de preferencias). |
+| `src/hooks/useGlobalShortcuts.ts` | ~200 | Gestor central de atajos, incluyendo `Ctrl/Cmd+Z` y `Ctrl/Cmd+Shift+Z`/`Ctrl+Y` para el historial. |
+| `src/utils/projects.ts` | ~85 | Helpers puros de multi-proyecto: `ProjectSummary`, `createProjectWorkspace()`, `duplicateProjectWorkspace()`, `sanitizeProjectName()`, `summarizeProject()`. |
+| `src/utils/technicalReport.ts` | ~360 | Generador de informe técnico HTML autocontenido e imprimible con aviso de screening, tablas de recinto/estructura/racks/lecturas y anexo textual. |
 | `src/data/trainingData.ts` | 399 | 6 casos prácticos (`TRAINING_SCENARIOS`), 10 preguntas (`QUIZ_QUESTIONS`) y 14 términos (`GLOSSARY_ITEMS`). |
 | `src/utils/cn.ts` | 6 | Helper `clsx` + `tailwind-merge`. |
 | `src/utils/clipboard.ts` | 32 | Copia segura con `navigator.clipboard` y respaldo `textarea` + `execCommand('copy')`. |
@@ -41,7 +45,8 @@
 | `src/components/modals/RackEditModal.tsx` | 409 | Edición individual de rack (id, medidas, presets, rotación, X/Z, duplicar, eliminar). |
 | `src/components/modals/RackListModal.tsx` | 317 | Inventario completo, alta heredando el último rack creado, presets y vaciar sala. |
 | `src/components/modals/LayoutModal.tsx` | 547 | 10 modalidades de ordenamiento (4 clásicas + 6 avanzadas) con mini-planos SVG, controles y botón **Deshacer**. |
-| `src/components/modals/SummaryModal.tsx` | ~420 | Ficha Fan Test completa con métricas de plenums/advertencias, traspaso FanTestic (guía/JSON/CSV) y exportación masiva (Texto, TSV Excel, JSON). |
+| `src/components/modals/SummaryModal.tsx` | ~460 | Ficha Fan Test completa con métricas de plenums/HVAC/PRV/advertencias, traspaso FanTestic (guía/JSON/CSV) y exportación masiva (Texto, TSV Excel, JSON, Informe técnico HTML). |
+| `src/components/modals/ProjectsModal.tsx` | ~330 | Gestión de proyectos guardados: crear, abrir, renombrar, duplicar y eliminar (con confirmación). |
 | `src/components/modals/SettingsModal.tsx` | ~650 | Secciones de Configuración: Apariencia (tema, capas implementadas, opacidad), Panel inferior, Ayuda, Teclado y Datos (respaldo/importación `.json`). |
 | `src/components/modals/SimulatorModal.tsx` | 208 | Contenedor modal con 4 pestañas (`Aire y PRV`, `Ensayo Q-P`, `Agentes`, `Aprender`). |
 | `src/components/simulator/FlowAndHoldTab.tsx` | 534 | Controles `+Pa/-Pa/gas`, perfiles `EqLA₁₀`, sliders, comparativa de 3 modelos, gráficos y screening `PRV`. |
@@ -76,7 +81,8 @@
 ## 3. Sistema de modales y UX
 
 - `ActiveModal` es una unión discriminada:
-  `null | { type: 'room'; tab: 'room' | 'env' } | { type: 'door' } | { type: 'racks' } | { type: 'layout' } | { type: 'simulator'; tab: SimulatorTab } | { type: 'summary' } | { type: 'settings' } | { type: 'editRack'; rackId: string }`.
+  `null | { type: 'room'; tab: 'room' | 'env' | 'features' | 'structure' | 'climate' } | { type: 'door' } | { type: 'racks' } | { type: 'layout' } | { type: 'simulator'; tab: SimulatorTab } | { type: 'summary' } | { type: 'settings' } | { type: 'projects' } | { type: 'help' } | { type: 'editRack'; rackId: string }`.
+- `TopBar` incluye los botones **Proyectos**, **Deshacer/Rehacer** (habilitados según el historial) además de las herramientas existentes; no muestra el título "RackVol" ni menú hamburguesa.
 - Todas las ventanas de configuración y edición usan `Modal.tsx` (cierre con `Esc`, clic en el fondo, *bottom sheet* en `< 640px` y tarjeta centrada en escritorio).
 - `SimulatorModal.tsx` sincroniza `tab` con `initialTab` durante el render (`if (open !== prevOpen)`) para evitar parpadeos de título al cambiar entre `Ensayo`, `Agentes` y `Aprender`.
 

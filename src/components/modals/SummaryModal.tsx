@@ -1,5 +1,13 @@
 import React from 'react';
-import { AlertTriangle, ClipboardList, Copy, Download, FileJson, Table } from 'lucide-react';
+import {
+  AlertTriangle,
+  ClipboardList,
+  Copy,
+  Download,
+  FileJson,
+  FileText,
+  Table,
+} from 'lucide-react';
 import {
   AGENT_CATEGORY_META,
   getGasAgentSpec,
@@ -21,6 +29,10 @@ import {
 import { computeFanTestResults } from '../../utils/physics';
 import { computeVentingEstimate, solveMaxAllowableEla10 } from '../../utils/ventingModel';
 import { computeRoomFeatureSummary } from '../../utils/roomFeatures';
+import {
+  buildTechnicalReportHtml,
+  technicalReportFileName,
+} from '../../utils/technicalReport';
 import { CopyButton } from '../CopyButton';
 import { Modal } from '../Modal';
 
@@ -31,6 +43,7 @@ interface SummaryModalProps {
   onClose: () => void;
   onCopied: (label: string, value: string) => void;
   onChangeProject: (next: ProjectMetadata) => void;
+  onNotify?: (message: string) => void;
 }
 
 export const SummaryModal: React.FC<SummaryModalProps> = ({
@@ -40,6 +53,7 @@ export const SummaryModal: React.FC<SummaryModalProps> = ({
   onClose,
   onCopied,
   onChangeProject,
+  onNotify,
 }) => {
   const { room, environment, door, racks, gasAgent, project, features } = state;
   const featureSummary = computeRoomFeatureSummary(room, features);
@@ -188,6 +202,16 @@ export const SummaryModal: React.FC<SummaryModalProps> = ({
     },
   ];
 
+  const handleDownloadTechnicalReport = () => {
+    const html = buildTechnicalReportHtml(state, metrics);
+    downloadTextFile(
+      technicalReportFileName(state),
+      html,
+      'text/html;charset=utf-8'
+    );
+    onNotify?.('Informe técnico HTML descargado (imprimible o guardable como PDF).');
+  };
+
   const handleBulkCopy = async (kind: 'text' | 'tsv' | 'json') => {
     const content =
       kind === 'text'
@@ -237,6 +261,15 @@ export const SummaryModal: React.FC<SummaryModalProps> = ({
             >
               <FileJson className="w-3.5 h-3.5" />
               JSON
+            </button>
+            <button
+              type="button"
+              onClick={handleDownloadTechnicalReport}
+              title="Descarga un informe HTML autocontenido listo para imprimir o guardar como PDF"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border border-indigo-300 dark:bg-indigo-950/50 dark:text-indigo-200 dark:border-indigo-700"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              Informe HTML
             </button>
           </div>
           <button

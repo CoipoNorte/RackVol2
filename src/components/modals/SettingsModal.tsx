@@ -78,6 +78,7 @@ const SECTIONS: {
 const SHORTCUT_GROUPS: ShortcutGroup[] = [
   'racks',
   'posicionamiento',
+  'edicion',
   'vista',
   'simulacion',
   'ayuda',

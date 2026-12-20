@@ -7,14 +7,17 @@ import {
   ClipboardList,
   DoorOpen,
   FlaskConical,
+  FolderKanban,
   Gauge,
   LayoutGrid,
   Moon,
   Plus,
+  Redo2,
   Server,
   SlidersHorizontal,
   Square,
   Sun,
+  Undo2,
   Wind,
 } from 'lucide-react';
 import {
@@ -41,6 +44,7 @@ export type ActiveToolId =
   | 'learn'
   | 'summary'
   | 'settings'
+  | 'projects'
   | null;
 
 interface TopBarProps {
@@ -53,6 +57,12 @@ interface TopBarProps {
   theme: ThemeMode;
   saveStatus: SaveStatus;
   activeTool?: ActiveToolId;
+  projectName: string;
+  canUndo: boolean;
+  canRedo: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
+  onOpenProjects: () => void;
   onOpenRoom: () => void;
   onOpenDoor: () => void;
   onOpenRacks: () => void;
@@ -94,6 +104,12 @@ export const TopBar: React.FC<TopBarProps> = ({
   theme,
   saveStatus,
   activeTool = null,
+  projectName,
+  canUndo,
+  canRedo,
+  onUndo,
+  onRedo,
+  onOpenProjects,
   onOpenRoom,
   onOpenDoor,
   onOpenRacks,
@@ -384,6 +400,66 @@ export const TopBar: React.FC<TopBarProps> = ({
           scrollState.isOverflowing && (isDragging ? 'cursor-grabbing' : 'sm:cursor-grab')
         )}
       >
+        <button
+          type="button"
+          onClick={(e) => {
+            revealIfEdge(e);
+            onOpenProjects();
+          }}
+          onFocus={revealIfEdge}
+          aria-pressed={activeTool === 'projects'}
+          title={`Proyectos guardados · actual: ${projectName}`}
+          className={cn(
+            pillBase,
+            'text-slate-800 bg-slate-100/90 hover:bg-slate-200 border-slate-300/90',
+            'dark:text-slate-100 dark:bg-slate-800/80 dark:hover:bg-slate-700 dark:border-slate-600',
+            activeTool === 'projects' && activeRing
+          )}
+        >
+          <FolderKanban className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300" />
+          <span>Proyectos</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={(e) => {
+            revealIfEdge(e);
+            onUndo();
+          }}
+          onFocus={revealIfEdge}
+          disabled={!canUndo}
+          aria-label="Deshacer último cambio"
+          title="Deshacer (Ctrl+Z)"
+          className={cn(
+            'inline-flex items-center justify-center w-8 h-8 rounded-lg border shrink-0 transition-all active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60',
+            'text-slate-700 bg-white hover:bg-slate-100 border-slate-200 dark:text-slate-200 dark:bg-slate-800/80 dark:hover:bg-slate-700 dark:border-slate-700',
+            'disabled:opacity-35 disabled:cursor-not-allowed'
+          )}
+        >
+          <Undo2 className="w-3.5 h-3.5" />
+        </button>
+
+        <button
+          type="button"
+          onClick={(e) => {
+            revealIfEdge(e);
+            onRedo();
+          }}
+          onFocus={revealIfEdge}
+          disabled={!canRedo}
+          aria-label="Rehacer cambio"
+          title="Rehacer (Ctrl+Shift+Z / Ctrl+Y)"
+          className={cn(
+            'inline-flex items-center justify-center w-8 h-8 rounded-lg border shrink-0 transition-all active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60',
+            'text-slate-700 bg-white hover:bg-slate-100 border-slate-200 dark:text-slate-200 dark:bg-slate-800/80 dark:hover:bg-slate-700 dark:border-slate-700',
+            'disabled:opacity-35 disabled:cursor-not-allowed'
+          )}
+        >
+          <Redo2 className="w-3.5 h-3.5" />
+        </button>
+
+        {divider}
+
         <button
           type="button"
           onClick={(e) => {

@@ -20,6 +20,8 @@ export interface GlobalShortcutHandlers {
   onZoom: (distanceFactor: number) => void;
   onToggleGas: () => void;
   onAirflow: (mode: 'pressurize' | 'depressurize') => void;
+  onUndo: () => void;
+  onRedo: () => void;
   onToggleHelp: () => void;
 }
 
@@ -53,8 +55,21 @@ export function useGlobalShortcuts(handlers: GlobalShortcutHandlers): void {
     const onKeyDown = (e: KeyboardEvent) => {
       const h = handlersRef.current;
       if (!h.enabled) return;
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (isTextEntryTarget(e.target)) return;
+
+      // Historial global: Ctrl/Cmd+Z y Ctrl/Cmd+Shift+Z (o Ctrl+Y).
+      if (e.ctrlKey || e.metaKey) {
+        if (e.altKey) return;
+        const modKey = e.key.toLowerCase();
+        if (modKey === 'z' || modKey === 'y') {
+          if (h.modalOpen) return;
+          e.preventDefault();
+          if (modKey === 'y' || e.shiftKey) h.onRedo();
+          else h.onUndo();
+        }
+        return;
+      }
+      if (e.altKey) return;
 
       const key = e.key;
       const lower = key.length === 1 ? key.toLowerCase() : key;

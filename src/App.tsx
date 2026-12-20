@@ -3,6 +3,7 @@ import { AlertCircle, CheckCircle2, Info } from 'lucide-react';
 import { DoorModal } from './components/modals/DoorModal';
 import { KeyboardHelpModal } from './components/modals/KeyboardHelpModal';
 import { LayoutModal } from './components/modals/LayoutModal';
+import { ProjectsModal } from './components/modals/ProjectsModal';
 import { RackEditModal } from './components/modals/RackEditModal';
 import { RackListModal } from './components/modals/RackListModal';
 import { RoomModal } from './components/modals/RoomModal';
@@ -13,8 +14,12 @@ import { TelemetryDock } from './components/TelemetryDock';
 import { ActiveToolId, SaveStatus, TopBar } from './components/TopBar';
 import { Viewport3D, Viewport3DHandle } from './components/Viewport3D';
 import {
+  deleteProjectState,
+  listProjects,
+  loadProjectState,
   loadWorkspace,
   sanitizeWorkspace,
+  saveProjectSnapshot,
   saveWorkspace,
   StorageBackend,
 } from './db/rackvolDb';
@@ -36,14 +41,21 @@ import {
   RackItem,
   RoomConfig,
   RoomFeaturesConfig,
-  WorkspaceState,
 } from './types/rackvol';
 import { TrainingScenario } from './data/trainingData';
 import { useGlobalShortcuts } from './hooks/useGlobalShortcuts';
+import { useWorkspaceHistory } from './hooks/useWorkspaceHistory';
 import { computeRoomMetrics, fmtNum, roundTo } from './utils/calculations';
 import { cn } from './utils/cn';
 import { simulateFanTestReadings } from './utils/fanTestAnalysis';
 import { computeVentingEstimate } from './utils/ventingModel';
+import {
+  createProjectWorkspace,
+  duplicateProjectWorkspace,
+  ProjectSummary,
+  sanitizeProjectName,
+  summarizeProject,
+} from './utils/projects';
 import { computeFanTestResults } from './utils/physics';
 import { adjustOpeningsToDoor } from './utils/roomFeatures';
 import {
@@ -58,13 +70,14 @@ import {
 
 type ActiveModal =
   | null
-  | { type: 'room'; tab: 'room' | 'env' | 'features' | 'structure' }
+  | { type: 'room'; tab: 'room' | 'env' | 'features' | 'structure' | 'climate' }
   | { type: 'door' }
   | { type: 'racks' }
   | { type: 'layout' }
   | { type: 'simulator'; tab: SimulatorTab }
   | { type: 'summary' }
   | { type: 'settings' }
+  | { type: 'projects' }
   | { type: 'help' }
   | { type: 'editRack'; rackId: string };
 
@@ -83,10 +96,22 @@ const IDLE_GAS: GasSimStatus = {
 };
 
 export function App() {
-  const [workspace, setWorkspace] = useState<WorkspaceState>(() => createDefaultWorkspace());
+  const {
+    workspace,
+    setWorkspace,
+    replaceWorkspace,
+    undo,
+    redo,
+    canUndo,
+    canRedo,
+  } = useWorkspaceHistory();
   const [hydrated, setHydrated] = useState(false);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('loading');
   const [storageBackend, setStorageBackend] = useState<StorageBackend>('indexeddb');
+  const [projects, setProjects] = useState<ProjectSummary[]>(() => [
+    summarizeProject('default', createDefaultWorkspace()),
+  ]);
+  const [currentProjectId, setCurrentProjectId] = useState('default');
 
   const [selectedRackId, setSelectedRackId] = useState<string | null>(null);
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
@@ -99,6 +124,8 @@ export function App() {
   const saveTimerRef = useRef<number | null>(null);
   const latestWorkspaceRef = useRef(workspace);
   latestWorkspaceRef.current = workspace;
+  const currentProjectIdRef = useRef(currentProjectId);
+  currentProjectIdRef.current = currentProjectId;
 
   const showToast = useCallback((message: string, tone: ToastState['tone'] = 'info') => {
     setToast({ id: Date.now() + Math.random(), message, tone });
@@ -117,9 +144,13 @@ export function App() {
   // Cargar datos persistentes desde IndexedDB al iniciar
   useEffect(() => {
     let cancelled = false;
-    loadWorkspace().then(({ state, backend }) => {
+    loadWorkspace().then(({ state, backend, projectId, projects: loadedProjects }) => {
       if (cancelled) return;
-      setWorkspace(state);
+      replaceWorkspace(state);
+      setCurrentProjectId(projectId);
+      setProjects(
+        loadedProjects.length > 0 ? loadedProjects : [summarizeProject(projectId, state)]
+      );
       setStorageBackend(backend);
       setSaveStatus('saved');
       setHydrated(true);
@@ -127,30 +158,44 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [replaceWorkspace]);
 
   // Guardado automático con debounce en IndexedDB
   useEffect(() => {
     if (!hydrated) return;
     setSaveStatus('saving');
     if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
+    const projectId = currentProjectId;
     saveTimerRef.current = window.setTimeout(() => {
-      saveWorkspace(workspace).then((backend) => {
+      saveWorkspace(workspace, projectId).then((backend) => {
         setStorageBackend(backend);
         setSaveStatus('saved');
+        const nowIso = new Date().toISOString();
+        setProjects((prev) =>
+          prev.map((p) =>
+            p.id === projectId
+              ? {
+                  ...p,
+                  name: sanitizeProjectName(workspace.room.name, 'Proyecto'),
+                  rackCount: workspace.racks.length,
+                  updatedAt: nowIso,
+                }
+              : p
+          )
+        );
       });
     }, 180);
 
     return () => {
       if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
     };
-  }, [workspace, hydrated]);
+  }, [workspace, hydrated, currentProjectId]);
 
   // Vaciar guardado pendiente al cerrar pestaña
   useEffect(() => {
     const flush = () => {
       if (hydrated) {
-        void saveWorkspace(latestWorkspaceRef.current);
+        void saveWorkspace(latestWorkspaceRef.current, currentProjectIdRef.current);
       }
     };
     window.addEventListener('beforeunload', flush);
@@ -548,6 +593,160 @@ export function App() {
     [showToast]
   );
 
+  const handleUndo = useCallback(() => {
+    if (!canUndo) return;
+    undo();
+    setSelectedRackId(null);
+    setAirflowMode('idle');
+    viewportRef.current?.stopGas();
+    setGasStatus(IDLE_GAS);
+    showToast('Cambio deshecho.', 'info');
+  }, [canUndo, undo, showToast]);
+
+  const handleRedo = useCallback(() => {
+    if (!canRedo) return;
+    redo();
+    setSelectedRackId(null);
+    setAirflowMode('idle');
+    viewportRef.current?.stopGas();
+    setGasStatus(IDLE_GAS);
+    showToast('Cambio rehecho.', 'info');
+  }, [canRedo, redo, showToast]);
+
+  const clearPendingSave = () => {
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+  };
+
+  const resetSimulationState = () => {
+    setSelectedRackId(null);
+    setAirflowMode('idle');
+    viewportRef.current?.stopGas();
+    setGasStatus(IDLE_GAS);
+  };
+
+  const handleCreateProject = useCallback(
+    async (name: string) => {
+      clearPendingSave();
+      await saveWorkspace(latestWorkspaceRef.current, currentProjectIdRef.current);
+      const id = `proj-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+      const next = createProjectWorkspace(
+        sanitizeProjectName(name, `Proyecto ${projects.length + 1}`),
+        latestWorkspaceRef.current.preferences
+      );
+      await saveWorkspace(next, id);
+      replaceWorkspace(next);
+      setCurrentProjectId(id);
+      resetSimulationState();
+      setActiveModal(null);
+      setProjects(await listProjects());
+      showToast(`Proyecto «${next.room.name}» creado.`, 'success');
+    },
+    [projects.length, replaceWorkspace, showToast]
+  );
+
+  const handleSwitchProject = useCallback(
+    async (id: string) => {
+      if (id === currentProjectIdRef.current) return;
+      clearPendingSave();
+      await saveWorkspace(latestWorkspaceRef.current, currentProjectIdRef.current);
+      const loaded = await loadProjectState(id);
+      if (!loaded) {
+        showToast('No se pudo cargar el proyecto seleccionado.', 'warning');
+        return;
+      }
+      replaceWorkspace(loaded);
+      setCurrentProjectId(id);
+      resetSimulationState();
+      setActiveModal(null);
+      setProjects(await listProjects());
+      showToast(`Proyecto «${loaded.room.name}» abierto.`, 'info');
+    },
+    [replaceWorkspace, showToast]
+  );
+
+  const handleDuplicateProject = useCallback(
+    async (id: string) => {
+      const source =
+        id === currentProjectIdRef.current
+          ? latestWorkspaceRef.current
+          : await loadProjectState(id);
+      if (!source) {
+        showToast('No se pudo leer el proyecto a duplicar.', 'warning');
+        return;
+      }
+      const newId = `proj-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+      const copy = duplicateProjectWorkspace(source, `${source.room.name} (copia)`);
+      await saveProjectSnapshot(copy, newId);
+      setProjects(await listProjects());
+      showToast(`Proyecto duplicado: «${copy.room.name}».`, 'success');
+    },
+    [showToast]
+  );
+
+  const handleRenameProject = useCallback(
+    async (id: string, name: string) => {
+      const safeName = sanitizeProjectName(name, 'Proyecto');
+      if (id === currentProjectIdRef.current) {
+        setWorkspace((prev) => ({
+          ...prev,
+          room: { ...prev.room, name: safeName },
+        }));
+        setProjects((prev) =>
+          prev.map((p) => (p.id === id ? { ...p, name: safeName } : p))
+        );
+      } else {
+        const state = await loadProjectState(id);
+        if (!state) {
+          showToast('No se pudo renombrar el proyecto.', 'warning');
+          return;
+        }
+        const next = { ...state, room: { ...state.room, name: safeName } };
+        await saveProjectSnapshot(next, id);
+        setProjects(await listProjects());
+      }
+      showToast(`Proyecto renombrado a «${safeName}».`, 'success');
+    },
+    [setWorkspace, showToast]
+  );
+
+  const handleDeleteProject = useCallback(
+    async (id: string) => {
+      const freshProjects = await listProjects();
+      if (freshProjects.length <= 1) {
+        showToast('Debe existir al menos un proyecto.', 'warning');
+        return;
+      }
+      if (id === currentProjectIdRef.current) {
+        const fallback = freshProjects.find((p) => p.id !== id);
+        if (!fallback) {
+          showToast('No se encontró otro proyecto para abrir.', 'warning');
+          return;
+        }
+        const loaded = await loadProjectState(fallback.id);
+        if (!loaded) {
+          showToast('No se pudo abrir el proyecto alternativo.', 'warning');
+          return;
+        }
+        clearPendingSave();
+        await deleteProjectState(id);
+        replaceWorkspace(loaded);
+        setCurrentProjectId(fallback.id);
+        resetSimulationState();
+        setActiveModal(null);
+        setProjects(await listProjects());
+        showToast(`Proyecto eliminado. Se abrió «${loaded.room.name}».`, 'info');
+      } else {
+        await deleteProjectState(id);
+        setProjects(await listProjects());
+        showToast('Proyecto eliminado.', 'info');
+      }
+    },
+    [replaceWorkspace, showToast]
+  );
+
   const handleToggleAirflow = useCallback(
     (mode: Exclude<AirflowMode, 'idle'>) => {
       setAirflowMode((cur) => {
@@ -650,6 +849,8 @@ export function App() {
     onZoom: (distanceFactor) => viewportRef.current?.zoom(distanceFactor),
     onToggleGas: handleToggleGas,
     onAirflow: (mode) => handleToggleAirflow(mode),
+    onUndo: handleUndo,
+    onRedo: handleRedo,
     onToggleHelp: handleOpenHelp,
   });
 
@@ -673,6 +874,12 @@ export function App() {
         theme={workspace.preferences.theme}
         saveStatus={saveStatus}
         activeTool={activeTool}
+        projectName={workspace.room.name}
+        canUndo={canUndo}
+        canRedo={canRedo}
+        onUndo={handleUndo}
+        onRedo={handleRedo}
+        onOpenProjects={() => setActiveModal({ type: 'projects' })}
         onOpenRoom={() => setActiveModal({ type: 'room', tab: 'room' })}
         onOpenDoor={() => setActiveModal({ type: 'door' })}
         onOpenRacks={() => setActiveModal({ type: 'racks' })}
@@ -864,6 +1071,7 @@ export function App() {
         onClose={() => setActiveModal(null)}
         onCopied={handleCopied}
         onChangeProject={handleChangeProject}
+        onNotify={(message) => showToast(message, 'success')}
       />
 
       <SettingsModal
@@ -877,6 +1085,18 @@ export function App() {
         onResetWorkspace={handleResetDefault}
         onImportWorkspace={handleImportWorkspace}
         onCopied={handleCopied}
+      />
+
+      <ProjectsModal
+        open={activeModal?.type === 'projects'}
+        projects={projects}
+        currentProjectId={currentProjectId}
+        onClose={() => setActiveModal(null)}
+        onCreate={(name) => void handleCreateProject(name)}
+        onSwitch={(id) => void handleSwitchProject(id)}
+        onDuplicate={(id) => void handleDuplicateProject(id)}
+        onRename={(id, name) => void handleRenameProject(id, name)}
+        onDelete={(id) => void handleDeleteProject(id)}
       />
 
       <KeyboardHelpModal

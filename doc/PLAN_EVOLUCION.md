@@ -1,6 +1,6 @@
 # Plan de evolución — Recinto avanzado, teclado, ayudas de posicionamiento y Configuración
 
-**Estado:** checklist maestro (S0–S2 y S4 completados y desplegados; S3 y S5–S7 pendientes) · **Creado:** 2026-12-18
+**Estado:** checklist maestro (S0–S6 completados y desplegados; S7 pendiente). Extras desplegados: entrega corta de docs/FanTestic, multi-proyecto, deshacer/rehacer global e informe técnico HTML exportable. · **Creado:** 2026-12-18
 **Política de cierre:** cada segmento se implementa, se verifica con `npx tsc --noEmit` + `npm run build` y se publica con `./deploy.sh "mensaje"` (push forzado a `main` + despliegue forzado a `gh-pages`). No hay pruebas locales del usuario.
 
 Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` completado y desplegado.

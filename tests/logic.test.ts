@@ -34,6 +34,16 @@ import {
   resolveRackDragPosition,
   verifyNoCollisions,
 } from '../src/utils/rackLayout';
+import {
+  createProjectWorkspace,
+  duplicateProjectWorkspace,
+  sanitizeProjectName,
+  summarizeProject,
+} from '../src/utils/projects';
+import {
+  buildTechnicalReportHtml,
+  technicalReportFileName,
+} from '../src/utils/technicalReport';
 
 function near(actual: number, expected: number, tolerance = 1e-6): void {
   assert.ok(
@@ -495,4 +505,86 @@ test('segmento 6: HVAC resta volumen, PRV instalada y reportes detallados', () =
   assert.match(tsv, /Área PRV instalada\t300\.0\tcm²/);
   assert.match(tsv, /HVAC · Split sala/);
   assert.match(tsv, /PRV · PRV norte/);
+});
+
+test('punto 4: multi-proyecto, duplicado y informe técnico HTML exportable', () => {
+  const base = createDefaultWorkspace();
+  const name = sanitizeProjectName('  Sala Norte <A&B>  ');
+  assert.equal(name, 'Sala Norte <A&B>');
+  assert.equal(sanitizeProjectName('   '), 'Proyecto sin título');
+
+  const fresh = createProjectWorkspace('Sala Norte <A&B>', base.preferences);
+  assert.equal(fresh.room.name, 'Sala Norte <A&B>');
+  assert.equal(fresh.racks.length, 0);
+  assert.equal(fresh.nextRackNumber, 1);
+  assert.equal(fresh.project.buildingDescription, '');
+  assert.notEqual(fresh.preferences, base.preferences);
+
+  const summary = summarizeProject('proj-1', fresh);
+  assert.equal(summary.id, 'proj-1');
+  assert.equal(summary.rackCount, 0);
+  assert.equal(summary.name, 'Sala Norte <A&B>');
+
+  base.racks.push({
+    id: 'rack-x',
+    label: 'R-X',
+    width: 0.6,
+    depth: 1,
+    height: 2,
+    x: 1,
+    z: 1,
+    rotation: 0,
+  });
+  const copy = duplicateProjectWorkspace(base, 'Sala copia');
+  assert.equal(copy.room.name, 'Sala copia');
+  assert.equal(copy.racks.length, base.racks.length);
+  copy.racks[0].x = 3;
+  assert.notEqual(copy.racks[0].x, base.racks[0].x, 'el duplicado es independiente');
+
+  // Informe técnico con escape HTML y aviso de honestidad técnica
+  base.room.name = 'Sala <script>alert(1)</script>';
+  base.features.hvacUnits = [
+    {
+      id: 'h1',
+      label: 'Split <b>1</b>',
+      kind: 'split',
+      width: 1,
+      depth: 0.5,
+      height: 0.4,
+      x: 2,
+      z: 2,
+      rotation: 0,
+      mount: 'wall',
+      mountHeight: 2,
+      subtractVolume: true,
+    },
+  ];
+  base.features.prvs = [
+    {
+      id: 'p1',
+      label: 'PRV-1',
+      mount: 'wall',
+      wall: 'north',
+      offset: 0,
+      height: 1.6,
+      areaCm2: 120,
+      count: 1,
+      openPressurePa: 500,
+    },
+  ];
+  const metrics = computeRoomMetrics(base.room, base.racks, base.features);
+  const html = buildTechnicalReportHtml(base, metrics, new Date('2026-12-19T12:00:00Z'));
+  assert.match(html, /<!doctype html>/);
+  assert.match(html, /Informe técnico de pre-diseño/);
+  assert.match(html, /no son un resultado PASS\/FAIL certificado/);
+  assert.match(html, /Volumen HVAC restado/);
+  assert.match(html, /Split &lt;b&gt;1&lt;\/b&gt;/);
+  assert.match(html, /PRV-1/);
+  assert.match(html, /120/);
+  assert.doesNotMatch(html, /<script>alert\(1\)<\/script>/);
+  assert.match(html, /Sala &lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  assert.match(html, /window\.print\(\)/);
+
+  const filename = technicalReportFileName(base, new Date('2026-12-19T12:00:00Z'));
+  assert.equal(filename, 'rackvol-informe-tecnico-sala_script_alert_1_script-2026-12-19.html');
 });

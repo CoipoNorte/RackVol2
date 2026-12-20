@@ -1,4 +1,10 @@
-export type ShortcutGroup = 'racks' | 'vista' | 'simulacion' | 'ayuda' | 'posicionamiento';
+export type ShortcutGroup =
+  | 'racks'
+  | 'vista'
+  | 'simulacion'
+  | 'ayuda'
+  | 'posicionamiento'
+  | 'edicion';
 
 export interface ShortcutDefinition {
   id: string;
@@ -14,6 +20,7 @@ export const SHORTCUT_GROUP_LABELS: Record<ShortcutGroup, string> = {
   vista: 'Vista y cámara',
   simulacion: 'Simulación',
   posicionamiento: 'Posicionamiento',
+  edicion: 'Edición e historial',
   ayuda: 'Ayuda y navegación',
 };
 
@@ -157,6 +164,20 @@ export const SHORTCUTS: ShortcutDefinition[] = [
     description: 'Activa o desactiva la simulación de despresurización.',
   },
   {
+    id: 'undo',
+    label: 'Deshacer',
+    group: 'edicion',
+    keys: ['Ctrl+Z'],
+    description: 'Deshace el último cambio de contenido del proyecto.',
+  },
+  {
+    id: 'redo',
+    label: 'Rehacer',
+    group: 'edicion',
+    keys: ['Ctrl+Shift+Z', 'Ctrl+Y'],
+    description: 'Rehace el último cambio deshecho.',
+  },
+  {
     id: 'toggleHelp',
     label: 'Ayuda de atajos',
     group: 'ayuda',
@@ -193,6 +214,8 @@ export const ACTIVE_SHORTCUT_IDS: string[] = [
   'toggleGas',
   'pressurize',
   'depressurize',
+  'undo',
+  'redo',
   'toggleHelp',
   'closeModal',
 ];
