@@ -69,7 +69,7 @@ interface WorkspaceState {
 - Capas: `showAnnotations`, `showGrid`, `showNozzles`, `glassOpacityScale`, `showFalseCeiling`, `showRaisedFloor`, `showWindows`, `showLeaks`, `showHvac`, `showPrv`. La UI de Configuración muestra todas las capas implementadas: cotas, grilla, boquillas, cielo falso, piso falso, ventanas, fugas, HVAC y PRV.
 - `dockMetrics`: `Record<DockMetricId, boolean>` con las 12 métricas del panel inferior; por defecto todas visibles. Si todas están ocultas, el dock muestra un aviso con acceso a Configuración.
 - `help`: `{ showTooltips, showShortcutHints, showWelcomeHelp }`.
-- `keyboard`: `{ enabled, bindings }` (`bindings` acotado a 48 entradas; se descartan claves peligrosas como `__proto__`).
+- `keyboard`: `{ enabled, bindings, disabledGroups }` (`bindings` acotado a 48 entradas; se descartan claves peligrosas como `__proto__`; `disabledGroups` solo admite los ids de grupo válidos y se deduplica). Los bindings guardan la combinación principal canónica por id de atajo (`Ctrl+Alt+Shift+Tecla`).
 - `placement`: `{ snapEnabled, snapStepM (0.01..1), showGuides, showCoordsHud }`.
 - `dockCollapsed` sigue persistiendo el estado del panel.
 

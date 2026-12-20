@@ -91,10 +91,20 @@ export interface HelpPreferences {
   showWelcomeHelp: boolean;
 }
 
+export type ShortcutGroupId =
+  | 'racks'
+  | 'vista'
+  | 'simulacion'
+  | 'ayuda'
+  | 'posicionamiento'
+  | 'edicion';
+
 export interface KeyboardPreferences {
   enabled: boolean;
-  /** Reservado para remapeo de atajos (id de acción → combinación). */
+  /** Remapeo de atajos (id de acción → combinación principal, p. ej. `Ctrl+K`). */
   bindings: Record<string, string>;
+  /** Grupos de atajos desactivados por el usuario. */
+  disabledGroups: ShortcutGroupId[];
 }
 
 export interface PlacementPreferences {
@@ -928,6 +938,7 @@ export function createDefaultPreferences(): AppPreferences {
     keyboard: {
       enabled: true,
       bindings: {},
+      disabledGroups: [],
     },
     placement: {
       snapEnabled: true,

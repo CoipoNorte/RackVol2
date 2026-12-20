@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, CheckCircle2, Info } from 'lucide-react';
 import { DoorModal } from './components/modals/DoorModal';
 import { KeyboardHelpModal } from './components/modals/KeyboardHelpModal';
+import { WelcomeHelpModal } from './components/modals/WelcomeHelpModal';
 import { LayoutModal } from './components/modals/LayoutModal';
 import { ProjectsModal } from './components/modals/ProjectsModal';
 import { RackEditModal } from './components/modals/RackEditModal';
@@ -828,6 +829,8 @@ export function App() {
     enabled: workspace.preferences.keyboard.enabled,
     modalOpen: activeModal !== null,
     helpOpen: activeModal?.type === 'help',
+    bindings: workspace.preferences.keyboard.bindings,
+    disabledGroups: workspace.preferences.keyboard.disabledGroups,
     selectedRackId,
     rackIds: workspace.racks.map((rack) => rack.id),
     onRotate: (deltaDeg) => {
@@ -874,6 +877,7 @@ export function App() {
         theme={workspace.preferences.theme}
         saveStatus={saveStatus}
         activeTool={activeTool}
+        showTooltips={workspace.preferences.help.showTooltips}
         projectName={workspace.room.name}
         canUndo={canUndo}
         canRedo={canRedo}
@@ -955,6 +959,7 @@ export function App() {
         fanTestResults={fanTestResults}
         rackCount={workspace.racks.length}
         collapsed={workspace.preferences.dockCollapsed}
+        showTooltips={workspace.preferences.help.showTooltips}
         dockMetrics={workspace.preferences.dockMetrics}
         onCollapsedChange={(dockCollapsed) =>
           handleChangePreferences({ ...workspace.preferences, dockCollapsed })
@@ -1101,7 +1106,31 @@ export function App() {
 
       <KeyboardHelpModal
         open={activeModal?.type === 'help'}
+        bindings={workspace.preferences.keyboard.bindings}
+        disabledGroups={workspace.preferences.keyboard.disabledGroups}
         onClose={() => setActiveModal(null)}
+      />
+
+      <WelcomeHelpModal
+        open={
+          hydrated &&
+          activeModal === null &&
+          workspace.preferences.help.showWelcomeHelp
+        }
+        bindings={workspace.preferences.keyboard.bindings}
+        onDismiss={() =>
+          handleChangePreferences({
+            ...workspace.preferences,
+            help: { ...workspace.preferences.help, showWelcomeHelp: false },
+          })
+        }
+        onOpenShortcuts={() => {
+          handleChangePreferences({
+            ...workspace.preferences,
+            help: { ...workspace.preferences.help, showWelcomeHelp: false },
+          });
+          setActiveModal({ type: 'help' });
+        }}
       />
 
       {/* Notificación flotante (toast) */}

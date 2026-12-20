@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AppWindow,
   Building2,
@@ -33,8 +33,13 @@ import {
 import { fmtNum } from '../../utils/calculations';
 import { copyToClipboard } from '../../utils/clipboard';
 import {
+  comboFromKeyboardEvent,
+  findShortcutConflict,
+  getShortcutKeys,
   isShortcutActive,
+  setShortcutBinding,
   SHORTCUT_GROUP_LABELS,
+  SHORTCUT_GROUPS_ALL,
   SHORTCUTS,
   ShortcutGroup,
 } from '../../utils/shortcuts';
@@ -75,14 +80,7 @@ const SECTIONS: {
   { id: 'data', label: 'Datos', icon: Database },
 ];
 
-const SHORTCUT_GROUPS: ShortcutGroup[] = [
-  'racks',
-  'posicionamiento',
-  'edicion',
-  'vista',
-  'simulacion',
-  'ayuda',
-];
+const SHORTCUT_GROUPS: ShortcutGroup[] = SHORTCUT_GROUPS_ALL;
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   open,
@@ -100,6 +98,70 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
   const [section, setSection] = useState<SettingsSection>('appearance');
+  const [capturingId, setCapturingId] = useState<string | null>(null);
+  const [captureError, setCaptureError] = useState<string | null>(null);
+
+  // Captura de tecla para reasignar un atajo (fase de captura, antes del gestor global).
+  useEffect(() => {
+    if (!capturingId || !open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === 'Escape') {
+        setCapturingId(null);
+        setCaptureError(null);
+        return;
+      }
+      const combo = comboFromKeyboardEvent(e);
+      if (!combo) return;
+      const conflict = findShortcutConflict(
+        capturingId,
+        combo,
+        preferences.keyboard.bindings
+      );
+      if (conflict) {
+        setCaptureError(
+          `La combinación «${combo}» ya está asignada a «${conflict.label}». Prueba otra o pulsa Esc para cancelar.`
+        );
+        return;
+      }
+      onChangePreferences({
+        ...preferences,
+        keyboard: {
+          ...preferences.keyboard,
+          bindings: setShortcutBinding(preferences.keyboard.bindings, capturingId, combo),
+        },
+      });
+      setCapturingId(null);
+      setCaptureError(null);
+      onCopied(`Atajo reasignado a ${combo}`, 'configuración');
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [capturingId, open, preferences, onChangePreferences, onCopied]);
+
+  useEffect(() => {
+    if (!open) {
+      setCapturingId(null);
+      setCaptureError(null);
+    }
+  }, [open]);
+
+  const updateKeyboard = (patch: Partial<AppPreferences['keyboard']>) => {
+    onChangePreferences({
+      ...preferences,
+      keyboard: { ...preferences.keyboard, ...patch },
+    });
+  };
+
+  const toggleShortcutGroup = (group: ShortcutGroup, enabled: boolean) => {
+    const disabled = preferences.keyboard.disabledGroups;
+    updateKeyboard({
+      disabledGroups: enabled
+        ? disabled.filter((g) => g !== group)
+        : Array.from(new Set([...disabled, group])),
+    });
+  };
 
   const handleExportJson = async () => {
     const ok = await copyToClipboard(JSON.stringify({ ...state, metrics }, null, 2));
@@ -347,8 +409,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               })}
 
               <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug">
-                Las capas de climatización y PRV se añadirán cuando existan esos elementos en el
-                recinto (segmento 6).
+                Las capas de cielo/piso falso, ventanas, fugas, climatización y PRV permiten
+                inspeccionar la estructura del recinto sin afectar a los cálculos de volumen.
               </p>
 
               <div className="pt-2 border-t border-slate-200 dark:border-slate-700 space-y-1">
@@ -600,18 +662,79 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <li>Usa los botones <span className="font-semibold">3D</span> y <span className="font-semibold">Planta</span> del visor para cambiar de vista.</li>
                 <li>Pulsa <span className="font-semibold">Cotas</span> para mostrar u ocultar ejes y anotaciones.</li>
               </ul>
-              <button
-                type="button"
-                onClick={() => setSection('keyboard')}
-                className="inline-flex items-center gap-1.5 mt-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-white dark:bg-slate-900 border border-sky-300 dark:border-sky-700 text-sky-800 dark:text-sky-200 hover:bg-sky-100/70 dark:hover:bg-sky-900/50"
-              >
-                <Keyboard className="w-3.5 h-3.5" />
-                Ver catálogo de atajos de teclado
-              </button>
             </div>
-            <p className="text-[10.5px] text-slate-500 dark:text-slate-400 leading-snug">
-              Los interruptores de ayuda contextual y el tutorial inicial se incorporarán en los próximos segmentos de configuración.
-            </p>
+
+            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2.5">
+              <label className="flex items-center justify-between gap-3 cursor-pointer">
+                <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                  Mostrar tooltips en controles
+                  <span className="block text-[10px] font-normal text-slate-500 dark:text-slate-400">
+                    Muestra los textos de ayuda emergentes de la barra superior, el visor y el panel inferior.
+                  </span>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={preferences.help.showTooltips}
+                  onChange={(e) =>
+                    onChangePreferences({
+                      ...preferences,
+                      help: { ...preferences.help, showTooltips: e.target.checked },
+                    })
+                  }
+                  className="w-4 h-4 accent-sky-600 rounded shrink-0"
+                  aria-label="Mostrar tooltips en controles"
+                />
+              </label>
+              <label className="flex items-center justify-between gap-3 cursor-pointer">
+                <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                  Mostrar pistas de atajos en el visor
+                  <span className="block text-[10px] font-normal text-slate-500 dark:text-slate-400">
+                    Muestra la línea breve con las teclas principales sobre el lienzo 3D.
+                  </span>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={preferences.help.showShortcutHints}
+                  onChange={(e) =>
+                    onChangePreferences({
+                      ...preferences,
+                      help: { ...preferences.help, showShortcutHints: e.target.checked },
+                    })
+                  }
+                  className="w-4 h-4 accent-sky-600 rounded shrink-0"
+                  aria-label="Mostrar pistas de atajos en el visor"
+                />
+              </label>
+              <label className="flex items-center justify-between gap-3 cursor-pointer">
+                <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                  Mostrar ayuda inicial de atajos
+                  <span className="block text-[10px] font-normal text-slate-500 dark:text-slate-400">
+                    Al cerrar Configuración con esta opción activa se mostrará la tarjeta de bienvenida al proyecto.
+                  </span>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={preferences.help.showWelcomeHelp}
+                  onChange={(e) =>
+                    onChangePreferences({
+                      ...preferences,
+                      help: { ...preferences.help, showWelcomeHelp: e.target.checked },
+                    })
+                  }
+                  className="w-4 h-4 accent-sky-600 rounded shrink-0"
+                  aria-label="Mostrar ayuda inicial de atajos"
+                />
+              </label>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setSection('keyboard')}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-white dark:bg-slate-900 border border-sky-300 dark:border-sky-700 text-sky-800 dark:text-sky-200 hover:bg-sky-100/70 dark:hover:bg-sky-900/50"
+            >
+              <Keyboard className="w-3.5 h-3.5" />
+              Ver todos los atajos
+            </button>
           </div>
         )}
 
@@ -623,7 +746,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 Atajos de teclado
               </h3>
               <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
-                Catálogo de teclas de RackVol. Los atajos marcados como <span className="font-semibold text-emerald-700 dark:text-emerald-400">Activos</span> ya funcionan; los de posicionamiento actúan sobre el rack seleccionado. R / Shift+R y las flechas solo actúan con un rack seleccionado.
+                Activa o desactiva grupos completos y reasigna la tecla principal de cada atajo. Los cambios se guardan en las preferencias del proyecto.
               </p>
             </div>
             <label className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 cursor-pointer">
@@ -636,58 +759,108 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <input
                 type="checkbox"
                 checked={preferences.keyboard.enabled}
-                onChange={(e) =>
-                  onChangePreferences({
-                    ...preferences,
-                    keyboard: { ...preferences.keyboard, enabled: e.target.checked },
-                  })
-                }
+                onChange={(e) => updateKeyboard({ enabled: e.target.checked })}
                 className="w-4 h-4 accent-sky-600 rounded shrink-0"
                 aria-label="Activar atajos globales de teclado"
               />
             </label>
-            <div className="space-y-2.5 max-h-[46vh] overflow-y-auto rv-scroll pr-0.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  updateKeyboard({ bindings: {}, disabledGroups: [] });
+                  setCapturingId(null);
+                  setCaptureError(null);
+                  onCopied('Atajos restaurados por defecto', 'configuración');
+                }}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Restaurar atajos por defecto
+              </button>
+              {capturingId && (
+                <span className="text-[10.5px] font-semibold text-indigo-700 dark:text-indigo-300">
+                  Pulsa la nueva combinación… (Esc para cancelar)
+                </span>
+              )}
+            </div>
+            {captureError && (
+              <p
+                role="alert"
+                className="p-2 rounded-lg text-[10.5px] font-semibold text-amber-900 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 leading-snug"
+              >
+                {captureError}
+              </p>
+            )}
+            <div className="space-y-2.5 max-h-[44vh] overflow-y-auto rv-scroll pr-0.5">
               {SHORTCUT_GROUPS.map((group) => {
                 const items = SHORTCUTS.filter((s) => s.group === group);
                 if (items.length === 0) return null;
+                const groupEnabled = !preferences.keyboard.disabledGroups.includes(group);
                 return (
                   <div
                     key={group}
-                    className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-1.5"
+                    className={cn(
+                      'p-2.5 rounded-xl border space-y-1.5 transition-opacity',
+                      groupEnabled
+                        ? 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700'
+                        : 'bg-slate-100/60 dark:bg-slate-800/30 border-slate-200/70 dark:border-slate-800 opacity-70'
+                    )}
                   >
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                      {SHORTCUT_GROUP_LABELS[group]}
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                        {SHORTCUT_GROUP_LABELS[group]}
+                      </div>
+                      <label className="inline-flex items-center gap-1.5 cursor-pointer text-[10px] font-semibold text-slate-600 dark:text-slate-300">
+                        <input
+                          type="checkbox"
+                          checked={groupEnabled}
+                          onChange={(e) => {
+                            toggleShortcutGroup(group, e.target.checked);
+                            if (capturingId && items.some((s) => s.id === capturingId)) {
+                              setCapturingId(null);
+                              setCaptureError(null);
+                            }
+                          }}
+                          className="w-3.5 h-3.5 accent-sky-600 rounded"
+                          aria-label={`Activar grupo de atajos ${SHORTCUT_GROUP_LABELS[group]}`}
+                        />
+                        {groupEnabled ? 'Activo' : 'Desactivado'}
+                      </label>
                     </div>
                     <div className="space-y-1.5">
                       {items.map((shortcut) => {
                         const active = isShortcutActive(shortcut.id);
+                        const effectiveKeys = getShortcutKeys(shortcut.id, preferences.keyboard.bindings);
+                        const customized = Boolean(preferences.keyboard.bindings[shortcut.id]);
+                        const capturing = capturingId === shortcut.id;
                         return (
                           <div
                             key={shortcut.id}
-                            className="flex items-start justify-between gap-2"
+                            className="flex flex-col sm:flex-row sm:items-start justify-between gap-1.5 sm:gap-2 py-0.5"
                           >
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5 flex-wrap">
                                 <span className="text-[11px] font-semibold text-slate-800 dark:text-slate-100">
                                   {shortcut.label}
                                 </span>
-                                <span
-                                  className={cn(
-                                    'px-1.5 py-0.2 rounded-full text-[9px] font-bold uppercase tracking-wide',
-                                    active
-                                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-300'
-                                      : 'bg-slate-200/80 text-slate-600 dark:bg-slate-700 dark:text-slate-300'
-                                  )}
-                                >
-                                  {active ? 'Activo' : 'Próximamente'}
-                                </span>
+                                {!active && (
+                                  <span className="px-1.5 py-0.2 rounded-full text-[9px] font-bold uppercase tracking-wide bg-slate-200/80 text-slate-600 dark:bg-slate-700 dark:text-slate-300">
+                                    Próximamente
+                                  </span>
+                                )}
+                                {customized && (
+                                  <span className="px-1.5 py-0.2 rounded-full text-[9px] font-bold uppercase tracking-wide bg-indigo-100 text-indigo-800 dark:bg-indigo-900/60 dark:text-indigo-300">
+                                    Personalizado
+                                  </span>
+                                )}
                               </div>
                               <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug">
                                 {shortcut.description}
                               </p>
                             </div>
-                            <div className="flex items-center gap-1 shrink-0">
-                              {shortcut.keys.map((key) => (
+                            <div className="flex flex-wrap items-center gap-1 shrink-0">
+                              {effectiveKeys.map((key) => (
                                 <kbd
                                   key={key}
                                   className="px-1.5 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 font-mono text-[10px] font-bold text-slate-700 dark:text-slate-200 shadow-[0_1px_0_rgba(15,23,42,0.08)] whitespace-nowrap"
@@ -695,6 +868,41 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                   {key}
                                 </kbd>
                               ))}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setCaptureError(null);
+                                  setCapturingId(capturing ? null : shortcut.id);
+                                }}
+                                className={cn(
+                                  'px-2 py-0.5 rounded-md text-[10px] font-semibold border transition-colors',
+                                  capturing
+                                    ? 'bg-indigo-600 text-white border-indigo-600'
+                                    : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                                )}
+                                aria-label={`Cambiar tecla de ${shortcut.label}`}
+                              >
+                                {capturing ? 'Capturando…' : 'Cambiar'}
+                              </button>
+                              {customized && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    updateKeyboard({
+                                      bindings: setShortcutBinding(
+                                        preferences.keyboard.bindings,
+                                        shortcut.id,
+                                        shortcut.keys[0] ?? ''
+                                      ),
+                                    });
+                                    setCaptureError(null);
+                                  }}
+                                  className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold text-slate-500 hover:text-slate-900 hover:bg-slate-200/70 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-700"
+                                  aria-label={`Restaurar tecla por defecto de ${shortcut.label}`}
+                                >
+                                  Restaurar
+                                </button>
+                              )}
                             </div>
                           </div>
                         );
@@ -705,7 +913,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               })}
             </div>
             <p className="text-[10.5px] text-slate-500 dark:text-slate-400 leading-snug">
-              La personalización de teclas (activar/desactivar o reasignar) se añadirá en el Segmento 7.
+              Las combinaciones personalizadas se validan para evitar conflictos con otros atajos activos. Mantén Alt al arrastrar para desactivar el snap.
             </p>
           </div>
         )}

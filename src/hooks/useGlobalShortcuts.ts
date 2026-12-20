@@ -1,4 +1,6 @@
 import { useEffect, useRef } from 'react';
+import { ShortcutGroup } from '../utils/shortcuts';
+import { comboFromKeyboardEvent, resolveShortcutIdFromCombo } from '../utils/shortcuts';
 
 export interface GlobalShortcutHandlers {
   /** Preferencia del usuario: atajos de teclado activados. */
@@ -7,6 +9,10 @@ export interface GlobalShortcutHandlers {
   modalOpen: boolean;
   /** La ventana abierta es la ayuda de teclado (permite alternarla con ? / F1). */
   helpOpen: boolean;
+  /** Remapeos del usuario (id → combinación principal). */
+  bindings: Record<string, string>;
+  /** Grupos de atajos desactivados. */
+  disabledGroups: ShortcutGroup[];
   selectedRackId: string | null;
   rackIds: string[];
   onRotate: (deltaDeg: number) => void;
@@ -44,8 +50,8 @@ function isInteractiveTarget(target: EventTarget | null): boolean {
 
 /**
  * Gestor central de atajos globales de teclado.
- * Los callbacks se leen de un ref actualizado en cada render para registrar el
- * listener una sola vez. Ignora campos de texto, modales y controles nativos.
+ * Resuelve cada evento contra el catálogo + remapeos del usuario (`bindings`),
+ * respeta grupos desactivados y bloquea atajos mientras hay modales o campos de texto.
  */
 export function useGlobalShortcuts(handlers: GlobalShortcutHandlers): void {
   const handlersRef = useRef(handlers);
@@ -57,133 +63,139 @@ export function useGlobalShortcuts(handlers: GlobalShortcutHandlers): void {
       if (!h.enabled) return;
       if (isTextEntryTarget(e.target)) return;
 
-      // Historial global: Ctrl/Cmd+Z y Ctrl/Cmd+Shift+Z (o Ctrl+Y).
-      if (e.ctrlKey || e.metaKey) {
-        if (e.altKey) return;
-        const modKey = e.key.toLowerCase();
-        if (modKey === 'z' || modKey === 'y') {
-          if (h.modalOpen) return;
-          e.preventDefault();
-          if (modKey === 'y' || e.shiftKey) h.onRedo();
-          else h.onUndo();
-        }
-        return;
-      }
-      if (e.altKey) return;
+      const combo = comboFromKeyboardEvent(e);
+      if (!combo) return;
 
-      const key = e.key;
-      const lower = key.length === 1 ? key.toLowerCase() : key;
+      let id = resolveShortcutIdFromCombo(combo, h.bindings, h.disabledGroups);
+      // Shift+flecha mantiene el nudge grande aunque no exista binding "Shift+↑".
+      if (!id && e.shiftKey && combo.startsWith('Shift+')) {
+        const baseId = resolveShortcutIdFromCombo(
+          combo.slice('Shift+'.length),
+          h.bindings,
+          h.disabledGroups
+        );
+        if (baseId && baseId.startsWith('nudge')) id = baseId;
+      }
+      if (!id) return;
 
       // La ayuda de teclado se puede abrir/cerrar con ? o F1.
-      if (key === '?' || key === 'F1') {
-        if (e.repeat) return;
+      if (id === 'toggleHelp') {
         if (!h.modalOpen || h.helpOpen) {
           e.preventDefault();
-          h.onToggleHelp();
+          if (!e.repeat) h.onToggleHelp();
         }
         return;
       }
 
       if (h.modalOpen) return;
 
-      // Teclas nativas en botones/enlaces (Enter/Tab/Espacio) no se interceptan.
+      // Teclas nativas en botones/enlaces no se interceptan.
       if (
-        (key === 'Enter' || key === 'Tab' || key === ' ') &&
+        (e.key === 'Enter' || e.key === 'Tab' || e.key === ' ') &&
         isInteractiveTarget(e.target)
       ) {
         return;
       }
 
-      if (lower === 'r') {
-        if (!h.selectedRackId) return;
-        e.preventDefault();
-        h.onRotate(e.shiftKey ? -90 : 90);
-        return;
-      }
-
-      if (key === 'Tab') {
-        if (h.rackIds.length === 0) return;
-        e.preventDefault();
-        const idx = h.selectedRackId ? h.rackIds.indexOf(h.selectedRackId) : -1;
-        let nextIdx: number;
-        if (e.shiftKey) {
-          nextIdx = idx <= 0 ? h.rackIds.length - 1 : idx - 1;
-        } else {
-          nextIdx = idx < 0 || idx >= h.rackIds.length - 1 ? 0 : idx + 1;
+      const selected = h.selectedRackId;
+      switch (id) {
+        case 'rotateCW':
+          if (!selected) return;
+          e.preventDefault();
+          h.onRotate(90);
+          return;
+        case 'rotateCCW':
+          if (!selected) return;
+          e.preventDefault();
+          h.onRotate(-90);
+          return;
+        case 'nextRack':
+        case 'prevRack': {
+          if (h.rackIds.length === 0) return;
+          e.preventDefault();
+          const idx = selected ? h.rackIds.indexOf(selected) : -1;
+          const forward = id === 'nextRack';
+          const nextIdx = forward
+            ? idx < 0 || idx >= h.rackIds.length - 1
+              ? 0
+              : idx + 1
+            : idx <= 0
+              ? h.rackIds.length - 1
+              : idx - 1;
+          h.onSelectRack(h.rackIds[nextIdx]);
+          return;
         }
-        h.onSelectRack(h.rackIds[nextIdx]);
-        return;
-      }
-
-      if (key === 'Enter') {
-        if (!h.selectedRackId) return;
-        e.preventDefault();
-        if (!e.repeat) h.onEditSelected();
-        return;
-      }
-
-      if (lower === 'd') {
-        if (!h.selectedRackId || e.repeat) return;
-        e.preventDefault();
-        h.onDuplicateSelected();
-        return;
-      }
-
-      if (
-        key === 'ArrowUp' ||
-        key === 'ArrowDown' ||
-        key === 'ArrowLeft' ||
-        key === 'ArrowRight'
-      ) {
-        if (!h.selectedRackId) return;
-        e.preventDefault();
-        const large = e.shiftKey;
-        if (key === 'ArrowUp') h.onNudge(0, -1, large);
-        else if (key === 'ArrowDown') h.onNudge(0, 1, large);
-        else if (key === 'ArrowLeft') h.onNudge(-1, 0, large);
-        else h.onNudge(1, 0, large);
-        return;
-      }
-
-      if (lower === 'c') {
-        if (e.repeat) return;
-        e.preventDefault();
-        h.onCenterView();
-        return;
-      }
-
-      if (key === '1' || key === '2' || key === '3') {
-        e.preventDefault();
-        if (key === '1') h.onView('iso');
-        else if (key === '2') h.onView('top');
-        else h.onToggleAnnotations();
-        return;
-      }
-
-      if (key === '+' || key === '=') {
-        e.preventDefault();
-        if (!e.repeat) h.onZoom(0.86);
-        return;
-      }
-
-      if (key === '-' || key === '_') {
-        e.preventDefault();
-        if (!e.repeat) h.onZoom(1.16);
-        return;
-      }
-
-      if (lower === 'g') {
-        if (e.repeat) return;
-        e.preventDefault();
-        h.onToggleGas();
-        return;
-      }
-
-      if (lower === 'p') {
-        if (e.repeat) return;
-        e.preventDefault();
-        h.onAirflow(e.shiftKey ? 'depressurize' : 'pressurize');
-        return;
+        case 'editRack':
+          if (!selected || e.repeat) return;
+          e.preventDefault();
+          h.onEditSelected();
+          return;
+        case 'duplicateRack':
+          if (!selected || e.repeat) return;
+          e.preventDefault();
+          h.onDuplicateSelected();
+          return;
+        case 'nudgeUp':
+        case 'nudgeDown':
+        case 'nudgeLeft':
+        case 'nudgeRight': {
+          if (!selected) return;
+          e.preventDefault();
+          const large = e.shiftKey;
+          if (id === 'nudgeUp') h.onNudge(0, -1, large);
+          else if (id === 'nudgeDown') h.onNudge(0, 1, large);
+          else if (id === 'nudgeLeft') h.onNudge(-1, 0, large);
+          else h.onNudge(1, 0, large);
+          return;
+        }
+        case 'centerView':
+          if (e.repeat) return;
+          e.preventDefault();
+          h.onCenterView();
+          return;
+        case 'view3d':
+          e.preventDefault();
+          h.onView('iso');
+          return;
+        case 'viewTop':
+          e.preventDefault();
+          h.onView('top');
+          return;
+        case 'toggleAnnotations':
+          e.preventDefault();
+          h.onToggleAnnotations();
+          return;
+        case 'zoomIn':
+          e.preventDefault();
+          if (!e.repeat) h.onZoom(0.86);
+          return;
+        case 'zoomOut':
+          e.preventDefault();
+          if (!e.repeat) h.onZoom(1.16);
+          return;
+        case 'toggleGas':
+          if (e.repeat) return;
+          e.preventDefault();
+          h.onToggleGas();
+          return;
+        case 'pressurize':
+          e.preventDefault();
+          h.onAirflow('pressurize');
+          return;
+        case 'depressurize':
+          e.preventDefault();
+          h.onAirflow('depressurize');
+          return;
+        case 'undo':
+          e.preventDefault();
+          if (!e.repeat) h.onUndo();
+          return;
+        case 'redo':
+          e.preventDefault();
+          if (!e.repeat) h.onRedo();
+          return;
+        default:
+          return;
       }
     };
 

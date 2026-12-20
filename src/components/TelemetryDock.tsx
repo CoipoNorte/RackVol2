@@ -19,6 +19,7 @@ interface TelemetryDockProps {
   fanTestResults: FanTestResults;
   rackCount: number;
   collapsed: boolean;
+  showTooltips?: boolean;
   dockMetrics: Record<DockMetricId, boolean>;
   onCollapsedChange: (collapsed: boolean) => void;
   onCopied: (label: string, value: string) => void;
@@ -173,6 +174,7 @@ export const TelemetryDock: React.FC<TelemetryDockProps> = ({
   fanTestResults,
   rackCount,
   collapsed,
+  showTooltips = true,
   dockMetrics,
   onCollapsedChange,
   onCopied,
@@ -598,7 +600,7 @@ export const TelemetryDock: React.FC<TelemetryDockProps> = ({
             <button
               type="button"
               data-no-drag="true"
-              title={featureWarningsText}
+              title={showTooltips ? featureWarningsText : undefined}
               aria-label={`Advertencias de estructura: ${featureWarningsText}. Abrir recinto`}
               onClick={(e) => {
                 e.stopPropagation();
@@ -643,7 +645,7 @@ export const TelemetryDock: React.FC<TelemetryDockProps> = ({
                 <button
                   type="button"
                   onClick={onOpenRoom}
-                  title={featureWarningsText}
+                  title={showTooltips ? featureWarningsText : undefined}
                   className="mb-1 flex w-full items-center gap-1.5 px-2 py-0.5 rounded-md bg-amber-50/90 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-left text-[9.5px] text-amber-900 dark:text-amber-200"
                 >
                   <AlertTriangle className="w-3 h-3 shrink-0 text-amber-600 dark:text-amber-400" />
@@ -765,7 +767,7 @@ export const TelemetryDock: React.FC<TelemetryDockProps> = ({
               <button
                 type="button"
                 onClick={onOpenRoom}
-                title={`Editar ${room.name}`}
+                title={showTooltips ? `Editar ${room.name}` : undefined}
                 className="hidden min-[400px]:inline-flex items-center gap-1 text-[9.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 min-w-0"
               >
                 <span className="truncate max-w-[120px]">{room.name}</span>

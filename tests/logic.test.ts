@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  createDefaultPreferences,
   createDefaultWorkspace,
   type FanTestReading,
   type WorkspaceState,
@@ -44,6 +45,14 @@ import {
   buildTechnicalReportHtml,
   technicalReportFileName,
 } from '../src/utils/technicalReport';
+import {
+  comboFromKeyboardEvent,
+  findShortcutConflict,
+  getShortcutKeys,
+  normalizeShortcutCombo,
+  resolveShortcutIdFromCombo,
+  setShortcutBinding,
+} from '../src/utils/shortcuts';
 
 function near(actual: number, expected: number, tolerance = 1e-6): void {
   assert.ok(
@@ -587,4 +596,69 @@ test('punto 4: multi-proyecto, duplicado y informe técnico HTML exportable', ()
 
   const filename = technicalReportFileName(base, new Date('2026-12-19T12:00:00Z'));
   assert.equal(filename, 'rackvol-informe-tecnico-sala_script_alert_1_script-2026-12-19.html');
+});
+
+test('segmento 7: remapeo de atajos, conflictos y grupos desactivados', () => {
+  assert.equal(normalizeShortcutCombo('shift + r'), 'Shift+R');
+  assert.equal(normalizeShortcutCombo('ctrl+shift+z'), 'Ctrl+Shift+Z');
+  assert.equal(normalizeShortcutCombo('?'), '?');
+
+  assert.equal(
+    comboFromKeyboardEvent({ key: 'r', ctrlKey: false, metaKey: false, altKey: false, shiftKey: true }),
+    'Shift+R'
+  );
+  assert.equal(
+    comboFromKeyboardEvent({ key: '?', ctrlKey: false, metaKey: false, altKey: false, shiftKey: true }),
+    '?'
+  );
+  assert.equal(
+    comboFromKeyboardEvent({ key: 'ArrowUp', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false }),
+    'ArrowUp'
+  );
+  assert.equal(
+    comboFromKeyboardEvent({ key: 'Shift', ctrlKey: false, metaKey: false, altKey: false, shiftKey: true }),
+    null
+  );
+  assert.equal(
+    comboFromKeyboardEvent({ key: 'z', ctrlKey: true, metaKey: false, altKey: false, shiftKey: true }),
+    'Ctrl+Shift+Z'
+  );
+
+  // Resolución por defecto y respeto de grupos desactivados
+  assert.equal(resolveShortcutIdFromCombo('R', {}), 'rotateCW');
+  assert.equal(resolveShortcutIdFromCombo('Shift+R', {}), 'rotateCCW');
+  assert.equal(resolveShortcutIdFromCombo('Ctrl+Z', {}), 'undo');
+  assert.equal(resolveShortcutIdFromCombo('Ctrl+Y', {}), 'redo');
+  assert.equal(resolveShortcutIdFromCombo('R', {}, ['racks']), null);
+
+  // Remapeo sin conflicto
+  const kBind = setShortcutBinding({}, 'rotateCW', 'k');
+  assert.equal(kBind.rotateCW, 'K');
+  assert.deepEqual(getShortcutKeys('rotateCW', kBind), ['K']);
+  assert.equal(resolveShortcutIdFromCombo('K', kBind), 'rotateCW');
+  assert.equal(resolveShortcutIdFromCombo('R', kBind), null);
+  // Volver al valor por defecto elimina el remapeo
+  assert.deepEqual(setShortcutBinding(kBind, 'rotateCW', 'R'), {});
+
+  // Detección de conflicto con otro atajo activo
+  const conflict = findShortcutConflict('rotateCW', 'Shift+R', {});
+  assert.equal(conflict?.id, 'rotateCCW');
+  assert.equal(findShortcutConflict('rotateCW', 'K', {}), null);
+  // Reasignar no puede pisar la tecla de otro atajo activo
+  assert.equal(findShortcutConflict('rotateCW', 'Ctrl+Z', {})?.id, 'undo');
+
+  // Saneamiento de disabledGroups en preferencias
+  const ws = sanitizeWorkspace({
+    ...createDefaultWorkspace(),
+    preferences: {
+      ...createDefaultPreferences(),
+      keyboard: {
+        enabled: true,
+        bindings: { rotateCW: 'K', __proto__: 'X' },
+        disabledGroups: ['racks', 'inexistente', 'racks'],
+      },
+    },
+  });
+  assert.deepEqual(ws.preferences.keyboard.disabledGroups, ['racks']);
+  assert.equal(ws.preferences.keyboard.bindings.rotateCW, 'K');
 });

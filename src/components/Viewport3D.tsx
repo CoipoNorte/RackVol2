@@ -242,6 +242,9 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
       sceneRef.current?.setCameraPreset(preset, true);
     };
 
+    const tip = (text: string) =>
+      preferences.help.showTooltips ? text : undefined;
+
     const gasSpec = getGasAgentSpec(gasAgent);
     const gasPhaseText =
       gasStatus.phase === 'descending'
@@ -300,9 +303,11 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
               Fan Test
             </span>
           </div>
-          <span className="hidden sm:inline-block px-2 py-0.5 rounded-md bg-white/62 dark:bg-slate-900/60 backdrop-blur-xs text-[10px] text-slate-600 dark:text-slate-300 w-fit">
-            Clic en rack: editar · Arrastrar: mover · R: rotar 90° · ?: ayuda
-          </span>
+          {preferences.help.showShortcutHints && (
+            <span className="hidden sm:inline-block px-2 py-0.5 rounded-md bg-white/62 dark:bg-slate-900/60 backdrop-blur-xs text-[10px] text-slate-600 dark:text-slate-300 w-fit">
+              Clic en rack: editar · Arrastrar: mover · R: rotar 90° · ?: ayuda
+            </span>
+          )}
         </div>
 
         {/* Controles compactos de cámara y cotas (arriba-derecha) */}
@@ -310,7 +315,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
           <button
             type="button"
             onClick={() => handlePreset('iso')}
-            title="Vista 3D isométrica"
+            title={tip('Vista 3D isométrica')}
             className={cn(
               'inline-flex items-center gap-1 h-7 px-2 rounded-lg text-[11px] font-semibold transition-colors',
               activeView === 'iso'
@@ -324,7 +329,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
           <button
             type="button"
             onClick={() => handlePreset('top')}
-            title="Vista en planta (superior)"
+            title={tip('Vista en planta (superior)')}
             className={cn(
               'inline-flex items-center gap-1 h-7 px-2 rounded-lg text-[11px] font-semibold transition-colors',
               activeView === 'top'
@@ -339,7 +344,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
           <button
             type="button"
             onClick={onToggleAnnotations}
-            title={preferences.showAnnotations ? 'Ocultar cotas y ejes' : 'Mostrar cotas y ejes'}
+            title={tip(preferences.showAnnotations ? 'Ocultar cotas y ejes' : 'Mostrar cotas y ejes')}
             aria-pressed={preferences.showAnnotations}
             className={cn(
               'inline-flex items-center gap-1 h-7 px-2 rounded-lg text-[11px] font-semibold transition-colors',
@@ -359,7 +364,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
           <button
             type="button"
             onClick={onOpenHelp}
-            title="Ayuda de atajos de teclado (?)"
+            title={tip('Ayuda de atajos de teclado (?)')}
             aria-label="Abrir ayuda de atajos de teclado"
             className="inline-flex items-center justify-center h-7 w-7 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition-colors"
           >
@@ -538,7 +543,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
             <button
               type="button"
               onClick={() => onRotateSelected(-90)}
-              title="Rotar -90°"
+              title={tip('Rotar -90°')}
               className="inline-flex items-center gap-1 h-7 px-2 rounded-lg text-[11px] font-semibold bg-white/10 hover:bg-white/20 transition-colors"
             >
               <RotateCcw className="w-3.5 h-3.5" />
@@ -547,7 +552,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
             <button
               type="button"
               onClick={() => onRotateSelected(90)}
-              title="Rotar +90° (tecla R)"
+              title={tip('Rotar +90° (tecla R)')}
               className="inline-flex items-center gap-1 h-7 px-2 rounded-lg text-[11px] font-semibold bg-white/10 hover:bg-white/20 transition-colors"
             >
               <RotateCw className="w-3.5 h-3.5" />
@@ -564,7 +569,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
             <button
               type="button"
               onClick={onDuplicateSelected}
-              title="Duplicar rack"
+              title={tip('Duplicar rack')}
               className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 transition-colors"
             >
               <CopyPlus className="w-3.5 h-3.5" />

@@ -1,10 +1,6 @@
-export type ShortcutGroup =
-  | 'racks'
-  | 'vista'
-  | 'simulacion'
-  | 'ayuda'
-  | 'posicionamiento'
-  | 'edicion';
+import type { ShortcutGroupId } from '../types/rackvol';
+
+export type ShortcutGroup = ShortcutGroupId;
 
 export interface ShortcutDefinition {
   id: string;
@@ -222,4 +218,193 @@ export const ACTIVE_SHORTCUT_IDS: string[] = [
 
 export function isShortcutActive(id: string): boolean {
   return ACTIVE_SHORTCUT_IDS.includes(id);
+}
+
+export const SHORTCUT_GROUPS_ALL: ShortcutGroup[] = [
+  'racks',
+  'posicionamiento',
+  'edicion',
+  'vista',
+  'simulacion',
+  'ayuda',
+];
+
+const MODIFIER_KEYS = new Set(['Control', 'Shift', 'Alt', 'Meta', 'AltGraph', 'CapsLock']);
+
+function normalizeKeyToken(raw: string): string {
+  const token = raw.trim();
+  if (!token) return '';
+  const lower = token.toLowerCase();
+  const named: Record<string, string> = {
+    up: 'ArrowUp',
+    arrowup: 'ArrowUp',
+    down: 'ArrowDown',
+    arrowdown: 'ArrowDown',
+    left: 'ArrowLeft',
+    arrowleft: 'ArrowLeft',
+    right: 'ArrowRight',
+    arrowright: 'ArrowRight',
+    tab: 'Tab',
+    enter: 'Enter',
+    return: 'Enter',
+    esc: 'Escape',
+    escape: 'Escape',
+    space: 'Space',
+    spacebar: 'Space',
+    ' ': 'Space',
+    plus: '+',
+    minus: '-',
+  };
+  if (named[lower]) return named[lower];
+  if (/^f([1-9]|1[0-2])$/i.test(token)) return token.toUpperCase();
+  if (/^[a-z]$/i.test(token)) return token.toUpperCase();
+  if (token === '=') return '+';
+  if (token === '_') return '-';
+  return token;
+}
+
+export interface ParsedShortcut {
+  ctrl: boolean;
+  alt: boolean;
+  shift: boolean;
+  key: string;
+}
+
+/** Descompone una combinación textual en modificadores normalizados + tecla. */
+export function parseShortcutCombo(raw: string): ParsedShortcut | null {
+  let s = raw.trim();
+  if (!s) return null;
+  if (s === '+') return { ctrl: false, alt: false, shift: false, key: '+' };
+  // Maneja combinaciones terminadas en '+' (p. ej. "Ctrl++").
+  if (s.endsWith('++')) s = `${s.slice(0, -1)}Plus`;
+  const parts = s.split('+').map((p) => p.trim()).filter(Boolean);
+  if (parts.length === 0) return null;
+  const parsed: ParsedShortcut = { ctrl: false, alt: false, shift: false, key: '' };
+  for (let i = 0; i < parts.length; i += 1) {
+    const part = parts[i];
+    const lower = part.toLowerCase();
+    if (i < parts.length - 1) {
+      if (lower === 'ctrl' || lower === 'control' || lower === 'cmd' || lower === 'meta') {
+        parsed.ctrl = true;
+        continue;
+      }
+      if (lower === 'alt' || lower === 'option') {
+        parsed.alt = true;
+        continue;
+      }
+      if (lower === 'shift') {
+        parsed.shift = true;
+        continue;
+      }
+    }
+    const key = normalizeKeyToken(part);
+    if (key) parsed.key = key;
+  }
+  if (!parsed.key) return null;
+  return parsed;
+}
+
+/** Devuelve la combinación canónica (orden Ctrl+Alt+Shift+Tecla). */
+export function normalizeShortcutCombo(raw: string): string {
+  const parsed = parseShortcutCombo(raw);
+  if (!parsed) return '';
+  const parts: string[] = [];
+  if (parsed.ctrl) parts.push('Ctrl');
+  if (parsed.alt) parts.push('Alt');
+  if (parsed.shift) parts.push('Shift');
+  parts.push(parsed.key);
+  return parts.join('+');
+}
+
+/** Obtiene la combinación canónica de un evento de teclado; null si solo es un modificador. */
+export function comboFromKeyboardEvent(e: {
+  key: string;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  altKey: boolean;
+  shiftKey: boolean;
+}): string | null {
+  if (MODIFIER_KEYS.has(e.key)) return null;
+  let key = e.key;
+  if (key === ' ') key = 'Space';
+  else if (key === '=') key = '+';
+  else if (key === '_') key = '-';
+  else key = normalizeKeyToken(key);
+  if (!key) return null;
+  const isLetter = /^[a-z]$/i.test(e.key);
+  const isNamed = e.key.length > 1;
+  const parts: string[] = [];
+  if (e.ctrlKey || e.metaKey) parts.push('Ctrl');
+  if (e.altKey) parts.push('Alt');
+  if (e.shiftKey && (isLetter || isNamed)) parts.push('Shift');
+  parts.push(key);
+  return parts.join('+');
+}
+
+/** Teclas efectivas de un atajo: la principal puede estar reasignada en `bindings`. */
+export function getShortcutKeys(id: string, bindings: Record<string, string>): string[] {
+  const def = SHORTCUTS.find((s) => s.id === id);
+  if (!def) return [];
+  const custom = bindings[id] ? normalizeShortcutCombo(bindings[id]) : '';
+  if (!custom) return def.keys;
+  if (custom === normalizeShortcutCombo(def.keys[0] ?? '')) return def.keys;
+  return [custom, ...def.keys.slice(0, 0)];
+}
+
+/** Busca si una combinación ya está asignada a otro atajo activo. */
+export function findShortcutConflict(
+  id: string,
+  combo: string,
+  bindings: Record<string, string>
+): ShortcutDefinition | null {
+  const target = normalizeShortcutCombo(combo);
+  if (!target) return null;
+  for (const shortcut of SHORTCUTS) {
+    if (shortcut.id === id || !isShortcutActive(shortcut.id)) continue;
+    const keys = getShortcutKeys(shortcut.id, bindings).map(normalizeShortcutCombo);
+    if (keys.includes(target)) return shortcut;
+  }
+  return null;
+}
+
+/** Devuelve una copia de los bindings con el nuevo atajo o eliminando el remapeo si vuelve al valor por defecto. */
+export function setShortcutBinding(
+  bindings: Record<string, string>,
+  id: string,
+  combo: string
+): Record<string, string> {
+  const def = SHORTCUTS.find((s) => s.id === id);
+  const normalized = normalizeShortcutCombo(combo);
+  const next = { ...bindings };
+  if (!def || !normalized || normalized === normalizeShortcutCombo(def.keys[0] ?? '')) {
+    delete next[id];
+    return next;
+  }
+  next[id] = normalized;
+  return next;
+}
+
+/**
+ * Resuelve el id de atajo que corresponde a una combinación, respetando
+ * remapeos y grupos desactivados. Devuelve null si no hay coincidencia.
+ */
+export function resolveShortcutIdFromCombo(
+  combo: string,
+  bindings: Record<string, string>,
+  disabledGroups: ShortcutGroup[] = []
+): string | null {
+  const target = normalizeShortcutCombo(combo);
+  if (!target) return null;
+  for (const shortcut of SHORTCUTS) {
+    if (!isShortcutActive(shortcut.id)) continue;
+    if (disabledGroups.includes(shortcut.group)) continue;
+    const keys = getShortcutKeys(shortcut.id, bindings).map(normalizeShortcutCombo);
+    if (keys.includes(target)) return shortcut.id;
+  }
+  return null;
+}
+
+/** Elimina una tecla de la lista visible si coincide con el remapeo (helper de UI). */
+export function formatShortcutKeys(keys: string[]): string {
+  return keys.join(' / ');
 }

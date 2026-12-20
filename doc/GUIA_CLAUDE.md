@@ -30,15 +30,14 @@ Checklist operativo para que futuras sesiones mantengan consistencia, velocidad 
 
 - **`tryArrangeSpine` (`src/utils/rackLayout.ts:788`):** adjunta temporalmente `__lx` directamente sobre los objetos `RackItem` de entrada (aunque el array original se copia superficialmente). Conviene refactorizarlo a un `Map<string, number>` local la próxima vez que se edite ese archivo.
 - **Modularización pendiente de archivos grandes:** `RackVolScene.ts` (`~1 294` líneas) y `rackLayout.ts` (`~1 304` líneas) son estables y funcionan bien, pero pueden dividirse (p. ej. `roomGeometry.ts` para paredes/tubería, y `layoutModes.ts` para las 6 modalidades avanzadas) si crecen más.
-- **No hay test runner configurado en `package.json`:** hasta ahora las pruebas unitarias se ejecutaron con `esbuild` → `node` en `/tmp` y las E2E con `playwright-core` en `/tmp/pw`. Si el proyecto sigue creciendo, conviene añadir `vitest` para las utilidades puras (`calculations`, `physics`, `fanTestAnalysis`, `holdTimeModel`, `ventingModel`, `rackLayout`).
+- **Pruebas:** `npm test` ejecuta `tests/logic.test.ts` con `scripts/run-tests.mjs` (esbuild + `node --test`). Las utilidades puras nuevas (p. ej. bindings de atajos o informe técnico) deben añadir su prueba allí; el CI de `.github/workflows/ci.yml` corre tipos, pruebas y build.
 - **Base path en despliegue:** `vite.config.ts` no fija `base` para que `vite build` funcione en previews genéricos; `deploy.sh` pasa `--base=/RackVol2/` explícitamente al compilar para GitHub Pages.
 - **Alcance físico pendiente (no implementado aún):**
   - Conexión directa USB/Bluetooth/Ethernet con manómetros Retrotec `DM32`/`DM32X`.
   - Curvas reales de *range rings* / *fan pressure* (`PrB`) para calcular `Flow` a partir de presión de ventilador.
   - Modelo completo de cálculo de pico **negativo** por enfriamiento en halocarbonos y catálogo real de `PRV` por fabricante (FSSA/FIA/VdS).
-  - Generación de reporte PDF/DOCX formateado estilo informe oficial (con firma, n° de serie de equipo y fecha de calibración).
-  - Multi-proyecto en `IndexedDB` (hoy solo hay una clave `active_project`).
-  - Deshacer/rehacer global (`Ctrl+Z`) para movimientos/ediciones de racks, no solo dentro de `LayoutModal`.
+  - Generación de reporte PDF/DOCX formateado estilo informe oficial (con firma, n° de serie de equipo y fecha de calibración); el informe HTML imprimible ya está disponible desde la ficha.
+  - Persistencia multi-proyecto y deshacer/rehacer global: **ya implementados** (`src/db/rackvolDb.ts`, `src/hooks/useWorkspaceHistory.ts`, `src/components/modals/ProjectsModal.tsx`).
 
 ---
 

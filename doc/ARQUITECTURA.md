@@ -11,7 +11,8 @@
 | `src/db/rackvolDb.ts` | ~780 | Persistencia `IndexedDB` (`rackvol_db`) multi-proyecto (`projects_index`, `project:<id>`), respaldo `localStorage`, respaldo en memoria y `sanitizeWorkspace()`. |
 | `src/hooks/useMediaQuery.ts` | 23 | Hook reactivo sobre `window.matchMedia`. |
 | `src/hooks/useWorkspaceHistory.ts` | ~115 | Historial global de hasta 50 instantáneas para deshacer/rehacer (excluye cambios solo de preferencias). |
-| `src/hooks/useGlobalShortcuts.ts` | ~200 | Gestor central de atajos, incluyendo `Ctrl/Cmd+Z` y `Ctrl/Cmd+Shift+Z`/`Ctrl+Y` para el historial. |
+| `src/hooks/useGlobalShortcuts.ts` | ~230 | Gestor central de atajos: resuelve eventos contra `SHORTCUTS` + `bindings` del usuario, respeta `disabledGroups` y soporta `Ctrl/Cmd+Z`/`Ctrl/Cmd+Shift+Z`/`Ctrl+Y`. |
+| `src/utils/shortcuts.ts` | ~430 | Catálogo `SHORTCUTS` (6 grupos), `normalizeShortcutCombo`, `comboFromKeyboardEvent`, `getShortcutKeys`, `findShortcutConflict`, `setShortcutBinding` y `resolveShortcutIdFromCombo`. |
 | `src/utils/projects.ts` | ~85 | Helpers puros de multi-proyecto: `ProjectSummary`, `createProjectWorkspace()`, `duplicateProjectWorkspace()`, `sanitizeProjectName()`, `summarizeProject()`. |
 | `src/utils/technicalReport.ts` | ~360 | Generador de informe técnico HTML autocontenido e imprimible con aviso de screening, tablas de recinto/estructura/racks/lecturas y anexo textual. |
 | `src/data/trainingData.ts` | 399 | 6 casos prácticos (`TRAINING_SCENARIOS`), 10 preguntas (`QUIZ_QUESTIONS`) y 14 términos (`GLOSSARY_ITEMS`). |
@@ -47,7 +48,10 @@
 | `src/components/modals/LayoutModal.tsx` | 547 | 10 modalidades de ordenamiento (4 clásicas + 6 avanzadas) con mini-planos SVG, controles y botón **Deshacer**. |
 | `src/components/modals/SummaryModal.tsx` | ~460 | Ficha Fan Test completa con métricas de plenums/HVAC/PRV/advertencias, traspaso FanTestic (guía/JSON/CSV) y exportación masiva (Texto, TSV Excel, JSON, Informe técnico HTML). |
 | `src/components/modals/ProjectsModal.tsx` | ~330 | Gestión de proyectos guardados: crear, abrir, renombrar, duplicar y eliminar (con confirmación). |
-| `src/components/modals/SettingsModal.tsx` | ~650 | Secciones de Configuración: Apariencia (tema, capas implementadas, opacidad), Panel inferior, Ayuda, Teclado y Datos (respaldo/importación `.json`). |
+| `src/components/modals/SettingsModal.tsx` | ~1000 | Secciones de Configuración: Apariencia (tema, 9 capas, opacidad), Panel inferior, Posicionamiento, Ayuda (tooltips, pistas, bienvenida), Teclado (grupos activables, captura de teclas con detección de conflictos, restaurar) y Datos (respaldo/importación `.json`). |
+| `src/components/modals/KeyboardHelpModal.tsx` | ~135 | Ayuda rápida de atajos con bindings efectivos y marca de grupos desactivados. |
+| `src/components/modals/WelcomeHelpModal.tsx` | ~115 | Tarjeta de bienvenida con atajos seleccionados; se descarta al pulsar "Empezar" (actualiza `help.showWelcomeHelp`). |
+| `src/components/Modal.tsx` | ~125 | Contenedor modal accesible: foco inicial en el diálogo, trampa de `Tab`, cierre con `Esc`/fondo y restauración del foco previo. |
 | `src/components/modals/SimulatorModal.tsx` | 208 | Contenedor modal con 4 pestañas (`Aire y PRV`, `Ensayo Q-P`, `Agentes`, `Aprender`). |
 | `src/components/simulator/FlowAndHoldTab.tsx` | 534 | Controles `+Pa/-Pa/gas`, perfiles `EqLA₁₀`, sliders, comparativa de 3 modelos, gráficos y screening `PRV`. |
 | `src/components/simulator/ReadingsTab.tsx` | 652 | Protocolo `NFPA 2001`/`ISO 14520`, baseline, matriz QA, checklist, importador CSV/TSV, gráfico log-log, asistente `BCLA → F` y predictor `Q = k₁·ΔPⁿ`. |

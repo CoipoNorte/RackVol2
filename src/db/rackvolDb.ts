@@ -458,6 +458,25 @@ export function sanitizeWorkspace(raw: unknown): WorkspaceState {
     }
   }
 
+  const VALID_SHORTCUT_GROUPS: string[] = [
+    'racks',
+    'vista',
+    'simulacion',
+    'ayuda',
+    'posicionamiento',
+    'edicion',
+  ];
+  const disabledGroups = Array.isArray((keyboardRaw as { disabledGroups?: unknown }).disabledGroups)
+    ? Array.from(
+        new Set(
+          ((keyboardRaw as { disabledGroups?: unknown[] }).disabledGroups ?? []).filter(
+            (g): g is AppPreferences['keyboard']['disabledGroups'][number] =>
+              typeof g === 'string' && VALID_SHORTCUT_GROUPS.includes(g)
+          )
+        )
+      )
+    : [];
+
   const preferences: AppPreferences = {
     theme: VALID_THEMES.includes(pRaw.theme as ThemeMode) ? (pRaw.theme as ThemeMode) : defPref.theme,
     showGrid: boolOr(pRaw.showGrid, defPref.showGrid),
@@ -480,6 +499,7 @@ export function sanitizeWorkspace(raw: unknown): WorkspaceState {
     keyboard: {
       enabled: boolOr(keyboardRaw.enabled, defPref.keyboard.enabled),
       bindings,
+      disabledGroups,
     },
     placement: {
       snapEnabled: boolOr(placementRaw.snapEnabled, defPref.placement.snapEnabled),

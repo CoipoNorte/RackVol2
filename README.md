@@ -88,10 +88,19 @@ Aplicación web 3D interactiva (construida con **Three.js**, **React**, **TypeSc
 | `+` / `-` | Acercar / alejar cámara |
 | `G` | Iniciar/detener simulación de gas |
 | `P` / `Shift + P` | Presurizar / despresurizar |
+| `Ctrl / Cmd + Z` | Deshacer el último cambio de contenido |
+| `Ctrl / Cmd + Shift + Z` o `Ctrl / Cmd + Y` | Rehacer |
+| `C` | Centrar/encuadrar la vista |
+| `↑` / `↓` / `←` / `→` | Mover el rack seleccionado (`Shift` = paso grande) |
 | `?` / `F1` | Abrir/cerrar ayuda de atajos |
 | `Esc` | Cerrar modal o ayuda |
 
-> Los atajos solo se ejecutan fuera de campos de texto y con `preferences.keyboard.enabled` activo. Las teclas de nudge/centrado están reservadas para el Segmento 3.
+> Los atajos solo se ejecutan fuera de campos de texto y con `preferences.keyboard.enabled` activo. En **Configuración → Teclado** puedes activar o desactivar grupos completos, reasignar la tecla principal de cada atajo (con detección de conflictos) y restaurar los valores por defecto. En **Configuración → Ayuda** se controlan los tooltips, las pistas del visor y la tarjeta de bienvenida.
+
+### Accesibilidad y responsive
+- Modales con foco inicial en el diálogo, trampa de `Tab`, cierre con `Esc` y restauración del foco previo.
+- Interfaz utilizable sin overflow horizontal desde `280×653` (móvil compacto) y `390×844` hasta escritorio; el panel inferior cambia a carrusel de chips con poca altura.
+- Controles icónicos con `aria-label` y estados `aria-pressed`/`aria-selected`.
 
 ---
 

@@ -1,6 +1,6 @@
 # Plan de evolución — Recinto avanzado, teclado, ayudas de posicionamiento y Configuración
 
-**Estado:** checklist maestro (S0–S6 completados y desplegados; S7 pendiente). Extras desplegados: entrega corta de docs/FanTestic, multi-proyecto, deshacer/rehacer global e informe técnico HTML exportable. · **Creado:** 2026-12-18
+**Estado:** checklist maestro (S0–S7 completados y desplegados). Extras desplegados: entrega corta de docs/FanTestic, multi-proyecto, deshacer/rehacer global, informe técnico HTML exportable y pulido responsive/accesibilidad. · **Creado:** 2026-12-18
 **Política de cierre:** cada segmento se implementa, se verifica con `npx tsc --noEmit` + `npm run build` y se publica con `./deploy.sh "mensaje"` (push forzado a `main` + despliegue forzado a `gh-pages`). No hay pruebas locales del usuario.
 
 Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` completado y desplegado.
@@ -110,12 +110,12 @@ Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` completado y desplegado.
 
 ## Segmento 7 — Configuración completa, ayuda y pulido final
 
-- [ ] Sección **Ayuda** en Configuración: activar tooltips, mostrar pistas/indicadores de ayuda, mostrar ayuda inicial de atajos y botón "Ver todos los atajos".
-- [ ] Sección **Teclado**: lista de atajos con enable/disable por grupo y editor de teclas (captura de tecla, detectar conflictos, restaurar por defecto); persistir bindings y usarlos en el gestor global.
-- [ ] Sección **Apariencia**: añadir capas nuevas (cielo falso, piso falso, ventanas, fugas, HVAC, PRV) y mantener las existentes.
-- [ ] Verificación responsive en `280×653`, `390×844` y escritorio; accesibilidad (foco, `aria-label`, `Esc`, contraste); sin overflow horizontal.
-- [ ] Actualizar `README.md`, `doc/*` y `AGENTS.md`; actualizar este checklist marcando todos los segmentos.
-- [ ] `./deploy.sh "docs: ..."` final y confirmar URL publicada.
+- [x] Sección **Ayuda** en Configuración: activar tooltips (`showTooltips`), mostrar pistas de atajos en el visor (`showShortcutHints`), mostrar ayuda inicial de atajos (`showWelcomeHelp` con tarjeta de bienvenida) y botón "Ver todos los atajos".
+- [x] Sección **Teclado**: lista de atajos con enable/disable por grupo (`disabledGroups`) y editor de teclas (captura de tecla, detectar conflictos con otros atajos activos, restaurar tecla o todos por defecto); bindings persistidos en `AppPreferences.keyboard` y usados por `useGlobalShortcuts`.
+- [x] Sección **Apariencia**: capas de cielo falso, piso falso, ventanas, fugas, HVAC y PRV junto a las existentes (cotas, grilla, boquillas) y opacidad de acristalamiento.
+- [x] Pulido responsive/accesibilidad: `Modal` enfoca el diálogo, atrapa `Tab`/`Shift+Tab`, cierra con `Esc` y restaura el foco; `aria-label` en controles icónicos; sin overflow horizontal en 280×653, 390×844 y escritorio.
+- [x] Actualizar `README.md`, `doc/*` y `AGENTS.md`; checklist marcado con todos los segmentos.
+- [x] `./deploy.sh "docs: ..."` final y confirmar URL publicada.
 
 ---
 

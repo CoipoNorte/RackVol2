@@ -57,6 +57,7 @@ interface TopBarProps {
   theme: ThemeMode;
   saveStatus: SaveStatus;
   activeTool?: ActiveToolId;
+  showTooltips?: boolean;
   projectName: string;
   canUndo: boolean;
   canRedo: boolean;
@@ -104,6 +105,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   theme,
   saveStatus,
   activeTool = null,
+  showTooltips = true,
   projectName,
   canUndo,
   canRedo,
@@ -349,6 +351,8 @@ export const TopBar: React.FC<TopBarProps> = ({
     e.currentTarget.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
   };
 
+  const tip = (text: string) => (showTooltips ? text : undefined);
+
   const pillBase =
     'inline-flex items-center gap-1.5 h-8 px-2.5 sm:px-3 rounded-lg text-[11.5px] sm:text-xs font-semibold border whitespace-nowrap shrink-0 transition-all active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60';
 
@@ -408,7 +412,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           }}
           onFocus={revealIfEdge}
           aria-pressed={activeTool === 'projects'}
-          title={`Proyectos guardados · actual: ${projectName}`}
+          title={tip(`Proyectos guardados · actual: ${projectName}`)}
           className={cn(
             pillBase,
             'text-slate-800 bg-slate-100/90 hover:bg-slate-200 border-slate-300/90',
@@ -429,7 +433,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           onFocus={revealIfEdge}
           disabled={!canUndo}
           aria-label="Deshacer último cambio"
-          title="Deshacer (Ctrl+Z)"
+          title={tip('Deshacer (Ctrl+Z)')}
           className={cn(
             'inline-flex items-center justify-center w-8 h-8 rounded-lg border shrink-0 transition-all active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60',
             'text-slate-700 bg-white hover:bg-slate-100 border-slate-200 dark:text-slate-200 dark:bg-slate-800/80 dark:hover:bg-slate-700 dark:border-slate-700',
@@ -448,7 +452,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           onFocus={revealIfEdge}
           disabled={!canRedo}
           aria-label="Rehacer cambio"
-          title="Rehacer (Ctrl+Shift+Z / Ctrl+Y)"
+          title={tip('Rehacer (Ctrl+Shift+Z / Ctrl+Y)')}
           className={cn(
             'inline-flex items-center justify-center w-8 h-8 rounded-lg border shrink-0 transition-all active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60',
             'text-slate-700 bg-white hover:bg-slate-100 border-slate-200 dark:text-slate-200 dark:bg-slate-800/80 dark:hover:bg-slate-700 dark:border-slate-700',
@@ -530,11 +534,11 @@ export const TopBar: React.FC<TopBarProps> = ({
             onQuickAddRack();
           }}
           onFocus={revealIfEdge}
-          title={
+          title={tip(
             rackCount === 0
               ? `Agregar primer rack estándar (${tplHint})`
               : `Agregar rack heredando último (${tplHint})`
-          }
+          )}
           className={cn(
             pillBase,
             'text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border-emerald-300/90',
@@ -575,7 +579,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           }}
           onFocus={revealIfEdge}
           aria-pressed={isPressurizing}
-          title="Simular presurización positiva (+Pa)"
+          title={tip('Simular presurización positiva (+Pa)')}
           className={cn(
             pillBase,
             isPressurizing
@@ -609,7 +613,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           }}
           onFocus={revealIfEdge}
           aria-pressed={isDepressurizing}
-          title="Simular despresurización negativa (-Pa)"
+          title={tip('Simular despresurización negativa (-Pa)')}
           className={cn(
             pillBase,
             isDepressurizing
@@ -742,7 +746,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           }}
           onFocus={revealIfEdge}
           aria-pressed={activeTool === 'summary'}
-          title="Ver ficha completa y copiar reporte Fan Test"
+          title={tip('Ver ficha completa y copiar reporte Fan Test')}
           className={cn(
             pillBase,
             'text-slate-700 bg-white hover:bg-slate-100 border-slate-200',
@@ -764,7 +768,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           }}
           onFocus={revealIfEdge}
           aria-pressed={isDark}
-          title={isDark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
+          title={tip(isDark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro')}
           className={cn(
             pillBase,
             isDark
@@ -788,7 +792,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           }}
           onFocus={revealIfEdge}
           aria-pressed={activeTool === 'settings'}
-          title="Más opciones visuales y persistencia IndexedDB"
+          title={tip('Más opciones visuales y persistencia IndexedDB')}
           className={cn(
             pillBase,
             'text-slate-700 bg-white hover:bg-slate-100 border-slate-200',
