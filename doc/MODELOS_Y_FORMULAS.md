@@ -152,3 +152,17 @@ Fórmula NFPA 2001 / ISO 14520: $S(T) = k_1 + k_2 \cdot t_C$ (`m³/kg`), $W = \f
 - La guía mapea las etiquetas de la interfaz de FanTestic: `Building description`, `Enclosure Description`, `Building Address`, `Customer details`, `Elevation above sea level`, `Maximum flooded volume` (según `project.floodedVolumeBasis`: volumen neto protegido por defecto, neto total o bruto total), `Maximum flooded height` (= altura útil), `Required protected height` (= altura protegida efectiva, con aviso de override del 90 %), `Design temperature`, `Bias pressure during hold time`, agente equivalente de `AgentData.xml`, concentraciones, `Specified hold time`, método de hold (`Continuous Mixing` / `Descending Interface` / `Extended Discharge`; automático desde `fanTest.holdModel` o explícito en `project.fanTesticHoldCalculation`), `Test date/time`, `Operator`, `Bias pressure during fan test`, temperaturas iniciales interior/exterior, ubicación del operador y presión atmosférica ISA (`computeAirProperties`).
 - Las lecturas Q-P exportadas a FanTestic usan **solo** `source: 'manual'`, con signo negativo en despresurización (`inducedPressurePaSigned`); las lecturas DEMO se excluyen y se contabilizan en la guía. Se advierte no aplicar doble corrección de baseline si el manómetro ya restó `[Baseline]`.
 - `F` y `BCLA` se incluyen como referencias de RackVol (`lowerLeaksReference`), no sustituyen la pestaña `Add Lower leaks Test` de FanTestic.
+- El handoff `rackvol-fantestic-handoff/3` añade `preTest` (resumen de escenarios A/B/C, checklist, riesgos y plan de medición) y filas de la sección `Pre-ensayo (screening)`; sigue sin generar `.fxml`.
+
+---
+
+## 8. Pre-ensayo de screening (`src/utils/preTest.ts`)
+
+- **Escenarios comparables:** parten de la curva efectiva `Q = k₁·ΔPⁿ` y de `EqLA₁₀` del ensayo; escalan `k₁` y `EqLA₁₀` por un factor de fuga manteniendo `n`:
+  - **A · Base actual:** ×1,0.
+  - **B · Fuga +50 %:** ×1,5 (escenario de campo desfavorable).
+  - **C · Sellado −35 %:** ×0,65 (mitigación de envolvente, sin PRV adicional).
+- Cada escenario recalcula `computeHoldTimeEstimate()` (con el `k₁` escalado), `computeVentingEstimate()`, déficit de PRV `max(0, A_req − A_PRVs instalada)` y `holdMeetsTarget`.
+- **Banda de incertidumbre de screening (no estadística):** según `dataSource` de `computeFanTestResults()`: `manual-curve` ±12 %, `mixed-curve` ±20 %, `simulated-curve` ±25 % y `assumed-leak-profile` ±35 %. La curva esperada se genera en log-espacio (24 pasos, 4–100 Pa) con `Q_inf = Q·(1−b)` y `Q_sup = Q·(1+b)`.
+- **Viabilidad de screening:** `datos-insuficientes` si no hay hold; `revisar` si hold < meta o falla alivio estructural; `holgura` si hold ≥ 1,2× meta y (`pico ≤ 0,8× límite` o PRV instalada ≥ 1,1× requerida); en el resto `atencion`. Las etiquetas son de screening, nunca `PASS/FAIL`.
+- **Checklist y plan:** 12 ítems en grupos `preparacion`, `medicion` y `riesgo` con estados `ok | warn | fail | pending`; el plan de medición (`buildPreTestPlanText`) se exporta en `.txt` y se reutiliza en el informe HTML (sección 6) y en la guía/JSON del handoff.

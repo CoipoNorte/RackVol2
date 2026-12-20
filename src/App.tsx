@@ -1214,7 +1214,9 @@ export function App() {
     activeModal.type === 'help'
       ? null
       : activeModal.type === 'simulator'
-        ? activeModal.tab
+        ? activeModal.tab === 'pretest'
+          ? 'readings'
+          : activeModal.tab
         : activeModal.type;
 
   return (
@@ -1442,6 +1444,7 @@ export function App() {
         room={workspace.room}
         environment={workspace.environment}
         metrics={metrics}
+        features={workspace.features}
         gasAgent={workspace.gasAgent}
         fanTest={workspace.fanTest}
         airflowMode={airflowMode}

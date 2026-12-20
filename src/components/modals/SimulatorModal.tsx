@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   BookOpen,
+  ClipboardList,
   FlaskConical,
   Gauge,
   Info,
@@ -13,6 +14,7 @@ import {
   FanTestConfig,
   GasAgent,
   RoomConfig,
+  RoomFeaturesConfig,
   RoomMetrics,
 } from '../../types/rackvol';
 import { cn } from '../../utils/cn';
@@ -22,9 +24,10 @@ import { Modal } from '../Modal';
 import { AgentsTab } from '../simulator/AgentsTab';
 import { FlowAndHoldTab } from '../simulator/FlowAndHoldTab';
 import { LearnTab } from '../simulator/LearnTab';
+import { PreTestTab } from '../simulator/PreTestTab';
 import { ReadingsTab } from '../simulator/ReadingsTab';
 
-export type SimulatorTab = 'fantest' | 'readings' | 'agents' | 'learn';
+export type SimulatorTab = 'fantest' | 'readings' | 'pretest' | 'agents' | 'learn';
 
 interface SimulatorModalProps {
   open: boolean;
@@ -32,6 +35,7 @@ interface SimulatorModalProps {
   room: RoomConfig;
   environment: EnvironmentConfig;
   metrics: RoomMetrics;
+  features: RoomFeaturesConfig;
   gasAgent: GasAgent;
   fanTest: FanTestConfig;
   airflowMode: AirflowMode;
@@ -50,6 +54,7 @@ export const SimulatorModal: React.FC<SimulatorModalProps> = ({
   room,
   environment,
   metrics,
+  features,
   gasAgent,
   fanTest,
   airflowMode,
@@ -94,9 +99,11 @@ export const SimulatorModal: React.FC<SimulatorModalProps> = ({
           ? 'Laboratorio de Flujo, Retención y PRV'
           : tab === 'readings'
             ? 'Protocolo y Curva Q-P (FanTestic)'
-            : tab === 'agents'
-              ? 'Agentes Limpios y Dimensionamiento'
-              : 'Academia Práctica · Casos y Quiz'
+            : tab === 'pretest'
+              ? 'Pre-ensayo y Escenarios Comparables'
+              : tab === 'agents'
+                ? 'Agentes Limpios y Dimensionamiento'
+                : 'Academia Práctica · Casos y Quiz'
       }
       subtitle="Simulación educativa de integridad de envolvente, gases inertes y halocarbonos"
       icon={
@@ -104,6 +111,8 @@ export const SimulatorModal: React.FC<SimulatorModalProps> = ({
           <Gauge className="w-4.5 h-4.5 text-teal-600 dark:text-teal-400" />
         ) : tab === 'readings' ? (
           <SlidersHorizontal className="w-4.5 h-4.5 text-sky-600 dark:text-sky-400" />
+        ) : tab === 'pretest' ? (
+          <ClipboardList className="w-4.5 h-4.5 text-indigo-600 dark:text-indigo-400" />
         ) : tab === 'agents' ? (
           <FlaskConical className="w-4.5 h-4.5 text-emerald-600 dark:text-emerald-400" />
         ) : (
@@ -130,10 +139,11 @@ export const SimulatorModal: React.FC<SimulatorModalProps> = ({
     >
       <div className="space-y-3">
         {/* Navegación por pestañas */}
-        <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80">
+        <div className="grid grid-cols-5 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80">
           {[
             { id: 'fantest' as const, label: 'Aire y PRV', mobileLabel: 'Aire', icon: Gauge },
             { id: 'readings' as const, label: 'Ensayo Q-P', mobileLabel: 'Ensayo', icon: SlidersHorizontal },
+            { id: 'pretest' as const, label: 'Pre-ensayo', mobileLabel: 'Pre', icon: ClipboardList },
             { id: 'agents' as const, label: 'Agentes', mobileLabel: 'Agentes', icon: FlaskConical },
             { id: 'learn' as const, label: 'Aprender', mobileLabel: 'Aprender', icon: BookOpen },
           ].map((t) => {
@@ -184,6 +194,18 @@ export const SimulatorModal: React.FC<SimulatorModalProps> = ({
             effectiveK1={ftRes.flowCoefficientM3hPerPaN}
             effectiveN={ftRes.leakExponent}
             onChangeFanTest={onChangeFanTest}
+            onCopied={onCopied}
+          />
+        )}
+
+        {tab === 'pretest' && (
+          <PreTestTab
+            room={room}
+            environment={environment}
+            metrics={metrics}
+            gasAgent={gasAgent}
+            fanTest={fanTest}
+            features={features}
             onCopied={onCopied}
           />
         )}

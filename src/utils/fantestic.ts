@@ -10,6 +10,7 @@ import {
 } from '../types/rackvol';
 import { fmtNum } from './calculations';
 import { computeAirProperties, FanTestResults } from './physics';
+import { buildPreTestAssessment } from './preTest';
 
 /**
  * Integración de traspaso con FanTestic Integrity (Retrotec).
@@ -21,7 +22,7 @@ import { computeAirProperties, FanTestResults } from './physics';
  * (texto/JSON) y las lecturas manuales Q-P firmadas para transcribirlas o
  * pegarlas en FanTestic Integrity, manteniendo la honestidad técnica.
  */
-export const FANTESTIC_HANDOFF_VERSION = 'rackvol-fantestic-handoff/2';
+export const FANTESTIC_HANDOFF_VERSION = 'rackvol-fantestic-handoff/3';
 
 export interface FanTesticFieldRow {
   section: string;
@@ -107,6 +108,41 @@ export interface FanTesticHandoff {
     ceilingPlenumVolumeM3: number;
     raisedFloorPlenumVolumeM3: number;
     featureWarnings: string[];
+  };
+  /** Resumen de pre-ensayo (escenarios A/B/C, checklist y plan de medición). */
+  preTest: {
+    disclaimer: string;
+    dataSource: string;
+    dataSourceLabel: string;
+    uncertaintyPct: number;
+    protocolLabel: string;
+    targetPressuresPa: number[];
+    requiredHoldTimeMin: number;
+    scenarios: Array<{
+      id: 'A' | 'B' | 'C';
+      label: string;
+      elaFactor: number;
+      ela10Cm2: number;
+      k1: number;
+      exponent: number;
+      holdTimeMin: number | null;
+      maxAllowableEla10Cm2: number | null;
+      peakPressurePa: number;
+      requiredVentArea125Cm2: number;
+      installedPrvAreaCm2: number;
+      feasibility: string;
+      feasibilityLabel: string;
+      summary: string;
+    }>;
+    checklistSummary: { ok: number; warn: number; fail: number; pending: number };
+    checklist: Array<{
+      id: string;
+      label: string;
+      status: string;
+      detail: string;
+    }>;
+    risks: string[];
+    measurementPlan: string[];
   };
   notes: string[];
 }
@@ -239,6 +275,14 @@ export function buildFanTesticHandoff(
   const floodedVolumeBasis = project.floodedVolumeBasis;
   const maximumFloodedVolume = floodedVolumeFor(metrics, floodedVolumeBasis);
   const holdCalculationMethod = mapHoldMethod(fanTest, project.fanTesticHoldCalculation);
+  const preTest = buildPreTestAssessment({
+    room,
+    environment,
+    metrics,
+    gasAgent,
+    fanTest,
+    features: state.features,
+  });
 
   return {
     schema: FANTESTIC_HANDOFF_VERSION,
@@ -315,6 +359,40 @@ export function buildFanTesticHandoff(
       raisedFloorPlenumVolumeM3: metrics.raisedFloorPlenumVolume,
       featureWarnings: metrics.featureWarnings,
     },
+    preTest: {
+      disclaimer: preTest.disclaimer,
+      dataSource: preTest.dataSource,
+      dataSourceLabel: preTest.dataSourceLabel,
+      uncertaintyPct: preTest.uncertaintyPct,
+      protocolLabel: preTest.protocolLabel,
+      targetPressuresPa: preTest.targetPressuresPa,
+      requiredHoldTimeMin: preTest.requiredHoldTimeMin,
+      scenarios: preTest.scenarios.map((sc) => ({
+        id: sc.id,
+        label: sc.label,
+        elaFactor: sc.elaFactor,
+        ela10Cm2: sc.ela10Cm2,
+        k1: sc.k1,
+        exponent: sc.exponent,
+        holdTimeMin: sc.holdTimeMin,
+        maxAllowableEla10Cm2: sc.maxAllowableEla10Cm2,
+        peakPressurePa: sc.venting.peakPressurePa,
+        requiredVentArea125Cm2: sc.venting.requiredVentArea125Cm2,
+        installedPrvAreaCm2: sc.installedPrvAreaCm2,
+        feasibility: sc.feasibility,
+        feasibilityLabel: sc.feasibilityLabel,
+        summary: sc.summary,
+      })),
+      checklistSummary: preTest.checklistSummary,
+      checklist: preTest.checklist.map((item) => ({
+        id: item.id,
+        label: item.label,
+        status: item.status,
+        detail: item.detail,
+      })),
+      risks: preTest.risks,
+      measurementPlan: preTest.measurementPlan,
+    },
     notes: [
       `Agente RackVol: ${gasAgent} (${spec.note} · ${spec.composition}).`,
       `La curva Q-P contiene ${samples.length} lectura(s) manual(es); ${excludedDemo} lectura(s) DEMO se excluyen del traspaso.`,
@@ -326,6 +404,7 @@ export function buildFanTesticHandoff(
         ? 'La ubicación del operador está pendiente de confirmar en campo (afecta la interpretación del signo de presión).'
         : `Ubicación del operador: ${project.operatorLocation === 'inside' ? 'dentro del recinto' : 'fuera del recinto'}.`,
       'Revise en FanTestic las condiciones de hold (temperatura de diseño, bias y método de cálculo) antes de calcular.',
+      'La sección de pre-ensayo (escenarios A/B/C, checklist y plan de medición) es orientativa de screening y no sustituye la medición en sitio ni el cálculo en FanTestic.',
       'RackVol no genera .fxml: el archivo .fxml debe crearlo y guardarlo FanTestic Integrity.',
     ],
   };
@@ -555,6 +634,53 @@ export function buildFanTesticFieldRows(handoff: FanTesticHandoff): FanTesticFie
       value: `${fmtNum(r.finishedFloorY)} / ${fmtNum(r.ceilingBottomY)} / ${fmtNum(r.usableHeightM)}`,
       unit: 'm',
     },
+    ...(() => {
+      const p = handoff.preTest;
+      const base = p.scenarios.find((sc) => sc.id === 'A');
+      const b = p.scenarios.find((sc) => sc.id === 'B');
+      const c = p.scenarios.find((sc) => sc.id === 'C');
+      const scenarioLine = (sc: typeof base) =>
+        sc
+          ? `${sc.feasibilityLabel} · EqLA₁₀ ${fmtNum(sc.ela10Cm2, 1)} cm² · Hold ${sc.holdTimeMin === null ? '—' : `${fmtNum(sc.holdTimeMin, 1)} min`} · Pico ${fmtNum(sc.peakPressurePa, 0)} Pa`
+          : '—';
+      return [
+        {
+          section: 'Pre-ensayo (screening)',
+          field: 'Origen de la curva Q-P',
+          value: p.dataSourceLabel,
+          unit: '',
+          note: `Banda de incertidumbre de screening ±${Math.round(p.uncertaintyPct * 100)} %; no es confianza estadística certificada.`,
+        },
+        {
+          section: 'Pre-ensayo (screening)',
+          field: 'Escenario A · Base actual',
+          value: scenarioLine(base),
+          unit: '',
+          note: base?.summary,
+        },
+        {
+          section: 'Pre-ensayo (screening)',
+          field: 'Escenario B · Fuga +50 %',
+          value: scenarioLine(b),
+          unit: '',
+          note: b?.summary,
+        },
+        {
+          section: 'Pre-ensayo (screening)',
+          field: 'Escenario C · Sellado −35 %',
+          value: scenarioLine(c),
+          unit: '',
+          note: c?.summary,
+        },
+        {
+          section: 'Pre-ensayo (screening)',
+          field: 'Checklist de preparación y riesgos',
+          value: `${p.checklistSummary.ok} ok · ${p.checklistSummary.warn} avisos · ${p.checklistSummary.fail} por revisar · ${p.checklistSummary.pending} pendientes`,
+          unit: '',
+          note: p.risks.length > 0 ? p.risks.join(' | ') : 'Sin riesgos destacados con los datos actuales.',
+        },
+      ];
+    })(),
   ];
   return rows;
 }
@@ -589,6 +715,13 @@ export function buildFanTesticFieldGuide(handoff: FanTesticHandoff): string {
         `${s.direction === 'pressurize' ? 'Presurizar +' : 'Despresurizar -'}\t${fmtNum(s.inducedPressurePaSigned, 2)}\t${fmtNum(s.flowM3h, 2)}`
       );
     }
+  }
+
+  lines.push('', '[Plan de medición de pre-ensayo · screening]');
+  if (handoff.preTest.measurementPlan.length === 0) {
+    lines.push('Sin plan de medición generado.');
+  } else {
+    handoff.preTest.measurementPlan.forEach((step, idx) => lines.push(`${idx + 1}. ${step}`));
   }
 
   lines.push('', '[Notas de traspaso]');

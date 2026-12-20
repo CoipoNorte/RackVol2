@@ -37,8 +37,9 @@ Aplicación web 3D interactiva (construida con **Three.js**, **React**, **TypeSc
   - Screening de sobrepresión pico y **PRV** (sin etiquetas PASS/FAIL certificadas).
   - Catálogo de **10 agentes**, dimensionamiento, cilindros, concentraciones y cálculo de aire húmedo por elevación/temperatura/humedad.
   - Academia con **6 casos prácticos**, **quiz de 10 preguntas** y **glosario**.
+  - **Pre-ensayo (screening):** pestaña propia con escenarios comparables **A/B/C**, curva Q–ΔP esperada con banda de incertidumbre según el origen de datos, checklist de preparación/riesgos y plan de medición exportable (copiar/`.txt`). También se integra en el informe HTML y en el handoff FanTestic.
 - **Traspaso a FanTestic Integrity:**
-  - Guía de campos copiable / `.txt`, JSON `rackvol-fantestic-handoff/2` y CSV de lecturas manuales con signo FanTestic (`−` al despresurizar).
+  - Guía de campos copiable / `.txt`, JSON `rackvol-fantestic-handoff/3` y CSV de lecturas manuales con signo FanTestic (`−` al despresurizar).
   - Solo se traspasan lecturas `manual`; las DEMO se excluyen y se contabilizan.
   - Metadatos del proyecto editables desde la ficha (edificio, dirección, cliente, operador, fecha/hora, ubicación del operador, base del volumen inundado y método de hold).
   - **No genera `.fxml`**: ese archivo debe crearlo y validarlo FanTestic Integrity; RackVol no sustituye al software licenciado ni al AHJ.

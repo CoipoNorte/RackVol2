@@ -48,6 +48,7 @@ import {
   buildFanTesticFieldRows,
   buildFanTesticHandoff,
   buildFanTesticReadingsCsv,
+  FANTESTIC_HANDOFF_VERSION,
 } from '../src/utils/fantestic';
 import { computeFanTestResults } from '../src/utils/physics';
 import {
@@ -73,6 +74,13 @@ import {
   buildTechnicalReportHtml,
   technicalReportFileName,
 } from '../src/utils/technicalReport';
+import {
+  buildPreTestAssessment,
+  buildPreTestCurvePoints,
+  buildPreTestPlanText,
+  preTestInputFromState,
+  preTestPlanFileName,
+} from '../src/utils/preTest';
 import {
   comboFromKeyboardEvent,
   findShortcutConflict,
@@ -1364,4 +1372,157 @@ test('entrega 4: plantillas de recinto coherentes, sin colisiones y sin lecturas
   );
   assert.equal(server.nextRackNumber, 7);
   assert.equal(server.lastRackTemplate.depth, 1.0);
+});
+
+
+test('entrega 5: pre-ensayo con escenarios A/B/C, curva con banda, checklist y plan exportable', () => {
+  const state: WorkspaceState = createDefaultWorkspace();
+  state.fanTest.standard = 'nfpa2001';
+  state.fanTest.testBaselinePressurePa = 0.5;
+  state.fanTest.readings = makeCurveReadings(0.65, 1.5, [10, 50], 'manual');
+  const metrics = computeRoomMetrics(
+    state.room,
+    state.racks,
+    state.features,
+    state.objects ?? []
+  );
+  const input = preTestInputFromState(state, metrics);
+  const assessment = buildPreTestAssessment(input);
+
+  // Escenarios comparables A/B/C con factores documentados.
+  assert.equal(assessment.scenarios.length, 3);
+  assert.deepEqual(
+    assessment.scenarios.map((s) => s.id),
+    ['A', 'B', 'C']
+  );
+  const [a, b, c] = assessment.scenarios;
+  assert.equal(a.elaFactor, 1);
+  assert.equal(b.elaFactor, 1.5);
+  assert.equal(c.elaFactor, 0.65);
+  near(a.ela10Cm2, assessment.baseEla10Cm2, 1e-6);
+  near(b.ela10Cm2, a.ela10Cm2 * 1.5, 1e-6);
+  near(c.ela10Cm2, a.ela10Cm2 * 0.65, 1e-6);
+  near(b.k1, a.k1 * 1.5, 1e-6);
+  near(c.k1, a.k1 * 0.65, 1e-6);
+
+  // Más fuga implica menor retención y mayor pico de sobrepresión (screening).
+  assert.ok(a.holdTimeMin !== null && b.holdTimeMin !== null && c.holdTimeMin !== null);
+  assert.ok(b.holdTimeMin! <= a.holdTimeMin! && a.holdTimeMin! <= c.holdTimeMin!);
+  assert.ok(b.venting.peakPressurePa >= a.venting.peakPressurePa);
+  assert.ok(a.venting.peakPressurePa >= c.venting.peakPressurePa);
+  for (const sc of assessment.scenarios) {
+    assert.ok(sc.feasibilityLabel.length > 0);
+    assert.ok(sc.summary.length > 0);
+    assert.doesNotMatch(sc.feasibilityLabel, /PASS|FAIL/);
+    near(sc.airflow50M3h, sc.k1 * Math.pow(50, sc.exponent), 1e-6);
+  }
+
+  // Curva esperada con banda de incertidumbre y fuente manual (banda ±12 %).
+  assert.equal(assessment.dataSource, 'manual-curve');
+  near(assessment.uncertaintyPct, 0.12, 1e-9);
+  assert.equal(assessment.curve.length, 25);
+  near(assessment.curve[0].pressurePa, 4, 1e-9);
+  near(assessment.curve[24].pressurePa, 100, 1e-9);
+  const sample = assessment.curve[12];
+  near(sample.flowExpectedM3h, a.k1 * Math.pow(sample.pressurePa, a.exponent), 1e-6);
+  near(sample.flowLowerM3h, sample.flowExpectedM3h * (1 - assessment.uncertaintyPct), 1e-6);
+  near(sample.flowUpperM3h, sample.flowExpectedM3h * (1 + assessment.uncertaintyPct), 1e-6);
+  near(sample.flowScenarioBM3h, b.k1 * Math.pow(sample.pressurePa, b.exponent), 1e-6);
+  near(sample.flowScenarioCM3h, c.k1 * Math.pow(sample.pressurePa, c.exponent), 1e-6);
+
+  // Checklist de preparación/riesgos y resumen de estados.
+  assert.ok(assessment.checklist.length >= 8);
+  const byId = new Map(assessment.checklist.map((item) => [item.id, item]));
+  assert.equal(byId.get('baseline')?.status, 'ok');
+  assert.equal(byId.get('curve-source')?.status, 'ok');
+  assert.equal(byId.get('demo-separation')?.status, 'ok');
+  assert.equal(byId.get('site-prep')?.status, 'pending');
+  const sum =
+    assessment.checklistSummary.ok +
+    assessment.checklistSummary.warn +
+    assessment.checklistSummary.fail +
+    assessment.checklistSummary.pending;
+  assert.equal(sum, assessment.checklist.length);
+  assert.ok(assessment.measurementPlan.length >= 6);
+  assert.match(assessment.disclaimer, /ni sustituye FanTestic Integrity/i);
+  assert.match(assessment.disclaimer, /no es un resultado PASS\/FAIL certificado/i);
+
+  // Curva auxiliar personalizable: mantiene la relación de banda.
+  const altCurve = buildPreTestCurvePoints(assessment.scenarios, 0.2, 10, 100, 10);
+  assert.equal(altCurve.length, 11);
+  assert.ok(altCurve.every((pt) => pt.flowLowerM3h < pt.flowExpectedM3h && pt.flowExpectedM3h < pt.flowUpperM3h));
+
+  // Plan de medición exportable con escenarios, checklist y advertencia .fxml.
+  const plan = buildPreTestPlanText(input, assessment);
+  assert.match(plan, /Plan de pre-ensayo Fan Test/);
+  assert.match(plan, /Escenarios comparables/);
+  assert.match(plan, /A · Base actual/);
+  assert.match(plan, /B · Fuga \+50 %/);
+  assert.match(plan, /C · Sellado −35 %/);
+  assert.match(plan, /Checklist de preparación y riesgos/);
+  assert.match(plan, /Plan de medición en sitio/);
+  assert.match(plan, /no genera archivos \.fxml/i);
+  assert.match(preTestPlanFileName('Sala <Norte>', new Date('2026-12-19T12:00:00Z')), /rackvol-preensayo-sala_norte-2026-12-19\.txt/);
+
+  // Lecturas DEMO solas: se etiquetan como práctica y se avisa en la checklist.
+  const demoState: WorkspaceState = createDefaultWorkspace();
+  demoState.fanTest.testBaselinePressurePa = 0.5;
+  demoState.fanTest.readings = simulateFanTestReadings(demoState.fanTest);
+  const demoAssessment = buildPreTestAssessment(preTestInputFromState(demoState));
+  assert.equal(demoAssessment.dataSource, 'simulated-curve');
+  near(demoAssessment.uncertaintyPct, 0.25, 1e-9);
+  assert.equal(
+    demoAssessment.checklist.find((item) => item.id === 'demo-separation')?.status,
+    'warn'
+  );
+  assert.equal(
+    demoAssessment.checklist.find((item) => item.id === 'curve-source')?.status,
+    'warn'
+  );
+
+  // Sin lecturas: perfil supuesto con banda más amplia y curva pendiente de medir.
+  const emptyState: WorkspaceState = createDefaultWorkspace();
+  emptyState.fanTest.readings = [];
+  const emptyAssessment = buildPreTestAssessment(preTestInputFromState(emptyState));
+  assert.equal(emptyAssessment.dataSource, 'assumed-leak-profile');
+  near(emptyAssessment.uncertaintyPct, 0.35, 1e-9);
+  assert.equal(
+    emptyAssessment.checklist.find((item) => item.id === 'curve-source')?.status,
+    'pending'
+  );
+
+  // Integración en informe HTML y handoff FanTestic (sin fabricar .fxml).
+  const reportHtml = buildTechnicalReportHtml(state, metrics, new Date('2026-12-19T12:00:00Z'));
+  assert.match(reportHtml, /Pre-ensayo y escenarios comparables/);
+  assert.match(reportHtml, /Escenarios comparables A\/B\/C/);
+  assert.match(reportHtml, /B · Fuga \+50 %/);
+  assert.match(reportHtml, /Checklist de preparación y riesgos/);
+  assert.match(reportHtml, /Plan de medición en sitio/);
+  assert.match(reportHtml, /no es un resultado PASS\/FAIL certificado/i);
+
+  const results = computeFanTestResults(
+    state.room,
+    metrics,
+    state.environment,
+    state.fanTest,
+    state.gasAgent
+  );
+  const handoff = buildFanTesticHandoff(state, metrics, results);
+  assert.equal(FANTESTIC_HANDOFF_VERSION, 'rackvol-fantestic-handoff/3');
+  assert.equal(handoff.schema, 'rackvol-fantestic-handoff/3');
+  assert.equal(handoff.preTest.scenarios.length, 3);
+  assert.match(handoff.preTest.disclaimer, /no es un resultado PASS\/FAIL certificado/i);
+  assert.ok(handoff.preTest.measurementPlan.length >= 6);
+  const handoffRows = buildFanTesticFieldRows(handoff);
+  assert.ok(
+    handoffRows.some(
+      (row) => row.section === 'Pre-ensayo (screening)' && row.field === 'Escenario B · Fuga +50 %'
+    )
+  );
+  assert.ok(handoffRows.some((row) => row.field === 'Origen de la curva Q-P'));
+  const guide = buildFanTesticFieldGuide(handoff);
+  assert.match(guide, /\[Pre-ensayo \(screening\)\]/);
+  assert.match(guide, /\[Plan de medición de pre-ensayo · screening\]/);
+  assert.match(guide, /Escenario A · Base actual/);
+  assert.match(guide, /RackVol no genera \.fxml/);
 });

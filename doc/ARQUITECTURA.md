@@ -16,13 +16,14 @@
 | `src/hooks/useGlobalShortcuts.ts` | ~260 | Gestor central de atajos para rack u objeto seleccionado: resuelve eventos contra `SHORTCUTS` + `bindings` del usuario, respeta `disabledGroups` y soporta `Ctrl/Cmd+Z`/`Ctrl/Cmd+Shift+Z`/`Ctrl+Y`. |
 | `src/utils/shortcuts.ts` | ~430 | Catálogo `SHORTCUTS` (6 grupos), `normalizeShortcutCombo`, `comboFromKeyboardEvent`, `getShortcutKeys`, `findShortcutConflict`, `setShortcutBinding` y `resolveShortcutIdFromCombo`. |
 | `src/utils/projects.ts` | ~85 | Helpers puros de multi-proyecto: `ProjectSummary`, `createProjectWorkspace()`, `duplicateProjectWorkspace()`, `sanitizeProjectName()`, `summarizeProject()`. |
-| `src/utils/technicalReport.ts` | ~410 | Generador de informe técnico HTML autocontenido e imprimible con aviso de screening, tablas de recinto/estructura/racks/mobiliario/lecturas, resumen de objetos por categoría y anexo textual. |
+| `src/utils/technicalReport.ts` | ~480 | Generador de informe técnico HTML autocontenido e imprimible con aviso de screening, tablas de recinto/estructura/racks/mobiliario/lecturas, resumen de objetos por categoría, sección de pre-ensayo (escenarios A/B/C, checklist y plan de medición) y anexo textual. |
 | `src/data/trainingData.ts` | 399 | 6 casos prácticos (`TRAINING_SCENARIOS`), 10 preguntas (`QUIZ_QUESTIONS`) y 14 términos (`GLOSSARY_ITEMS`). |
 | `src/utils/cn.ts` | 6 | Helper `clsx` + `tailwind-merge`. |
 | `src/utils/clipboard.ts` | 32 | Copia segura con `navigator.clipboard` y respaldo `textarea` + `execCommand('copy')`. |
 | `src/utils/calculations.ts` | ~460 | Volúmenes/áreas (`computeRoomMetrics` con features, HVAC, objetos y área PRV), redondeo/formato y generadores de reporte texto/TSV con detalle de ventanas, fugas, HVAC, PRV y mobiliario/equipos. |
 | `src/utils/roomFeatures.ts` | ~290 | Agregados, validaciones y geometría de cielo/piso falso, ventanas, fugas, HVAC y PRV (`computeRoomFeatureSummary`, `clampHvacUnitToRoom`, `adjustOpeningsToDoor`). |
-| `src/utils/fantestic.ts` | ~540 | Traspaso a FanTestic Integrity: guía de campos, JSON `rackvol-fantestic-handoff/2` (con metadatos `project`) y CSV de lecturas manuales con signo. |
+| `src/utils/fantestic.ts` | ~660 | Traspaso a FanTestic Integrity: guía de campos, JSON `rackvol-fantestic-handoff/3` (metadatos `project` + resumen `preTest`), filas de pre-ensayo y CSV de lecturas manuales con signo. |
+| `src/utils/preTest.ts` | ~540 | Pre-ensayo puro: escenarios comparables A/B/C, banda de incertidumbre por origen de curva, curva Q–ΔP, checklist de preparación/riesgos, viabilidad de screening y plan de medición exportable. |
 | `src/utils/fanTestAnalysis.ts` | 494 | Regresión log-log por polaridad, `EqLA₁₀`, `EqLA₁₂₅`, `EfLA₄`, matriz QA, generador de curvas sintéticas y parser CSV/TSV. |
 | `src/utils/holdTimeModel.ts` | 198 | Estimación educativa de *Hold Time* (`sharp`, `wide`, `continuous`). |
 | `src/utils/ventingModel.ts` | 366 | Plano neutro (`H_np`), solver por bisección de `EqLA₁₀` máxima admisible, comparativa de 3 modelos, series de decaimiento y screening de sobrepresión/PRV. |
@@ -58,12 +59,13 @@
 | `src/components/modals/KeyboardHelpModal.tsx` | ~135 | Ayuda rápida de atajos con bindings efectivos y marca de grupos desactivados. |
 | `src/components/modals/WelcomeHelpModal.tsx` | ~115 | Tarjeta de bienvenida con atajos seleccionados; se descarta al pulsar "Empezar" (actualiza `help.showWelcomeHelp`). |
 | `src/components/Modal.tsx` | ~125 | Contenedor modal accesible: foco inicial en el diálogo, trampa de `Tab`, cierre con `Esc`/fondo y restauración del foco previo. |
-| `src/components/modals/SimulatorModal.tsx` | 208 | Contenedor modal con 4 pestañas (`Aire y PRV`, `Ensayo Q-P`, `Agentes`, `Aprender`). |
+| `src/components/modals/SimulatorModal.tsx` | 230 | Contenedor modal con 5 pestañas (`Aire y PRV`, `Ensayo Q-P`, `Pre-ensayo`, `Agentes`, `Aprender`). |
+| `src/components/simulator/PreTestTab.tsx` | ~410 | Pestaña **Pre-ensayo**: viabilidad base, tarjetas A/B/C, curva con banda, checklist, riesgos y plan de medición (copiar / `.txt`). |
 | `src/components/simulator/FlowAndHoldTab.tsx` | 534 | Controles `+Pa/-Pa/gas`, perfiles `EqLA₁₀`, sliders, comparativa de 3 modelos, gráficos y screening `PRV`. |
 | `src/components/simulator/ReadingsTab.tsx` | 652 | Protocolo `NFPA 2001`/`ISO 14520`, baseline, matriz QA, checklist, importador CSV/TSV, gráfico log-log, asistente `BCLA → F` y predictor `Q = k₁·ΔPⁿ`. |
 | `src/components/simulator/AgentsTab.tsx` | 488 | Filtro de familia, tarjetas o tabla comparativa de los 10 agentes, concentración `Clase A/B/C`, `S(T)`, cilindros y alertas `NOAEL/LOAEL`. |
 | `src/components/simulator/LearnTab.tsx` | 351 | 6 casos prácticos cargables en 1 clic, quiz diagnóstico de 10 preguntas y glosario buscable (14 términos). |
-| `src/components/simulator/Charts.tsx` | 508 | SVGs sin librerías externas: `LeakCurveChart`, `HoldTimeComparisonChart` y `RoomProfileDiagram`. |
+| `src/components/simulator/Charts.tsx` | ~740 | SVGs sin librerías externas: `LeakCurveChart`, `HoldTimeComparisonChart`, `RoomProfileDiagram` y `PreTestCurveChart` (curva Q–ΔP con banda y escenarios A/B/C). |
 
 ---
 
@@ -91,7 +93,7 @@
 ## 3. Sistema de modales y UX
 
 - `ActiveModal` es una unión discriminada:
-  `null | { type: 'room'; tab: 'room' | 'env' | 'features' | 'structure' | 'climate' } | { type: 'door' } | { type: 'racks' } | { type: 'layout' } | { type: 'simulator'; tab: SimulatorTab } | { type: 'summary' } | { type: 'settings' } | { type: 'projects' } | { type: 'help' } | { type: 'editRack'; rackId: string }`.
+  `null | { type: 'room'; tab: 'room' | 'env' | 'features' | 'structure' | 'climate' } | { type: 'door' } | { type: 'racks' } | { type: 'layout' } | { type: 'simulator'; tab: SimulatorTab } | { type: 'summary' } | { type: 'settings' } | { type: 'projects' } | { type: 'help' } | { type: 'editRack'; rackId: string }` (con `SimulatorTab = 'fantest' | 'readings' | 'pretest' | 'agents' | 'learn'`).
 - `TopBar` incluye los botones **Proyectos**, **Deshacer/Rehacer** (habilitados según el historial) además de las herramientas existentes; no muestra el título "RackVol" ni menú hamburguesa.
 - Todas las ventanas de configuración y edición usan `Modal.tsx` (cierre con `Esc`, clic en el fondo, *bottom sheet* en `< 640px` y tarjeta centrada en escritorio).
 - `SimulatorModal.tsx` sincroniza `tab` con `initialTab` durante el render (`if (open !== prevOpen)`) para evitar parpadeos de título al cambiar entre `Ensayo`, `Agentes` y `Aprender`.

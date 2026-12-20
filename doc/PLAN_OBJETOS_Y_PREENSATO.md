@@ -41,9 +41,13 @@
 - [x] Tarjetas reutilizables (`src/components/TemplateGallery.tsx`) en **Proyectos** (crea un proyecto nuevo desde la plantilla) y en la **bienvenida** (aplica la plantilla, descarta la bienvenida y abre el proyecto).
 - [x] Pruebas en `tests/logic.test.ts`: recinto dentro de límites, racks sin colisiones y con despeje de puerta, objetos válidos con saturación SAT/huella/altura, saneamiento que conserva elementos, ausencia de lecturas y coherencia de volúmenes (incluida sala vacía con neto = bruto).
 
-### Entrega 5 — Pre-ensayo (pendiente)
-- [ ] Pestaña **Pre-ensayo** en el simulador: escenarios comparables A/B/C, curva Q–ΔP esperada con banda de incertidumbre, análisis de viabilidad con lenguaje de screening, checklist de preparación/riesgos y plan de medición exportable.
-- [ ] Integración en informe HTML y handoff FanTestic (sin fabricar `.fxml`).
+### Entrega 5 — Pre-ensayo (completada)
+- [x] Módulo puro `src/utils/preTest.ts`: escenarios comparables **A · Base actual** (×1,0), **B · Fuga +50 %** (×1,5) y **C · Sellado −35 %** (×0,65) sobre `EqLA₁₀` y `k₁`; hold estimado, `EqLA₁₀` máxima admisible, pico/PRV y viabilidad con etiquetas de screening (`holgura`, `atencion`, `revisar`, `datos-insuficientes`).
+- [x] Curva Q–ΔP esperada en log-log (~4–100 Pa) con banda de incertidumbre según el origen de la curva: manual ±12 %, mixta ±20 %, DEMO ±25 % y perfil supuesto ±35 % (referencia educativa, no intervalo estadístico).
+- [x] Checklist de preparación, medición y riesgos con estados `ok | warn | fail | pending` y resumen de riesgos; plan de medición exportable (copiar / `.txt`).
+- [x] Pestaña **Pre-ensayo** (`src/components/simulator/PreTestTab.tsx`) como 5.ª pestaña de `SimulatorModal` y gráfico SVG `PreTestCurveChart` en `Charts.tsx`.
+- [x] Integración en informe HTML (`technicalReport.ts`, sección 6) y en handoff FanTestic `rackvol-fantestic-handoff/3` (`preTest` en JSON, filas «Pre-ensayo (screening)» y plan de medición en la guía), sin fabricar `.fxml`.
+- [x] Pruebas puras de Entrega 5 en `tests/logic.test.ts` (escenarios, banda, checklist, plan, informe y handoff) y documentación actualizada.
 
 ### Entrega 6 — Pulido final (pendiente)
 - [ ] Responsive/accesibilidad de los nuevos flujos, documentación final y pruebas completas.
@@ -53,6 +57,6 @@
 ## Archivos clave
 
 - `src/types/rackvol.ts`, `src/db/rackvolDb.ts`, `src/utils/objectGeometry.ts`, `src/utils/calculations.ts`, `src/utils/technicalReport.ts`.
-- `src/data/objectCatalog.ts` (nuevo en Entrega 1); `src/data/roomTemplates.ts` (Entrega 4).
-- `src/scene/builders/roomObjects.ts`, `src/components/modals/*` (Entregas 2–5).
+- `src/data/objectCatalog.ts` (nuevo en Entrega 1); `src/data/roomTemplates.ts` (Entrega 4); `src/utils/preTest.ts` y `src/components/simulator/PreTestTab.tsx` (Entrega 5).
+- `src/scene/builders/roomObjects.ts`, `src/components/modals/*`, `src/components/simulator/*` (Entregas 2–5).
 - `tests/logic.test.ts` (pruebas puras acumulativas).

@@ -16,6 +16,7 @@ import { computeObjectDisplacedVolume } from './objectGeometry';
 import { computeRoomFeatureSummary } from './roomFeatures';
 import { computeFanTestResults } from './physics';
 import { computeVentingEstimate, solveMaxAllowableEla10 } from './ventingModel';
+import { buildPreTestAssessment, preTestInputFromState } from './preTest';
 
 function escapeHtml(value: unknown): string {
   const s = String(value ?? '');
@@ -141,6 +142,7 @@ export function buildTechnicalReportHtml(
     ftRes.leakExponent,
     fanTest.holdModel
   );
+  const preTest = buildPreTestAssessment(preTestInputFromState(state, metrics));
   const generatedAt = now.toLocaleString('es', {
     year: 'numeric',
     month: '2-digit',
@@ -286,6 +288,37 @@ export function buildTechnicalReportHtml(
     fmtNum(r.flowM3h, 2),
   ]);
 
+  const preTestScenarioRows = preTest.scenarios.map((sc) => [
+    sc.label,
+    `${fmtNum(sc.ela10Cm2, 1)} cm²`,
+    `${fmtNum(sc.k1, 2)} / n=${fmtNum(sc.exponent, 3)}`,
+    sc.holdTimeMin === null ? '—' : `${fmtNum(sc.holdTimeMin, 1)} min`,
+    `${fmtNum(sc.venting.peakPressurePa, 0)} / ${fmtNum(sc.venting.enclosureLimitPa, 0)} Pa`,
+    `${fmtNum(sc.installedPrvAreaCm2, 0)} / ${fmtNum(sc.venting.requiredVentArea125Cm2, 0)} cm²`,
+    `${sc.feasibilityLabel} · ${sc.summary}`,
+  ]);
+
+  const preTestCheckRows = preTest.checklist.map((item) => [
+    item.group === 'preparacion'
+      ? 'Preparación'
+      : item.group === 'medicion'
+        ? 'Medición'
+        : 'Riesgo',
+    item.label,
+    item.status === 'ok'
+      ? 'OK'
+      : item.status === 'warn'
+        ? 'Aviso'
+        : item.status === 'fail'
+          ? 'Revisar'
+          : 'Pendiente',
+    item.detail,
+  ]);
+
+  const preTestPlanHtml = `<ol class="small">${preTest.measurementPlan
+    .map((step) => `<li>${escapeHtml(step)}</li>`)
+    .join('')}</ol>`;
+
   const projectRows = [
     row('Building description', project.buildingDescription || '—'),
     row('Building Address', project.buildingAddress || '—'),
@@ -378,7 +411,34 @@ export function buildTechnicalReportHtml(
   <p class="small muted">Las lecturas DEMO (${demoCount}) se muestran etiquetadas y se excluyen del traspaso a FanTestic; solo las lecturas manuales (${manualCount}) son candidatas al traspaso.</p>
   ${table(['Fuente', 'Dirección', 'ΔP (Pa)', 'Caudal (m³/h)'], readingRows)}
 
-  <h2>6. Metadatos del proyecto</h2>
+  <h2>6. Pre-ensayo y escenarios comparables (screening)</h2>
+  <div class="info">
+    <strong>Lectura de screening:</strong> esta sección compara escenarios A/B/C y una curva esperada
+    con banda de incertidumbre educativa. No es un resultado PASS/FAIL certificado ni sustituye la
+    medición en sitio, FanTestic Integrity ni la aprobación del AHJ.
+  </div>
+  <table class="kv"><tbody>
+    ${row('Origen de la curva', `${preTest.dataSourceLabel} · banda de incertidumbre ±${Math.round(preTest.uncertaintyPct * 100)} %`)}
+    ${row('Curva base Q = k₁·ΔPⁿ', `k₁=${fmtNum(preTest.k1, 2)} (m³/h)/Paⁿ · n=${fmtNum(preTest.exponent, 3)} · EqLA₁₀=${fmtNum(preTest.baseEla10Cm2, 1)} cm²`)}
+    ${row('Protocolo y objetivos', `${preTest.protocolLabel} · ${preTest.targetPressuresPa.join(' / ')} Pa (+ y −)`)}
+    ${row('Meta de retención', `${fmtNum(preTest.requiredHoldTimeMin, 1)} min · límite estructural ${fmtNum(preTest.enclosureLimitPa, 0)} Pa`)}
+    ${row('Checklist', `${preTest.checklistSummary.ok} ok · ${preTest.checklistSummary.warn} avisos · ${preTest.checklistSummary.fail} por revisar · ${preTest.checklistSummary.pending} pendientes de campo`)}
+  </tbody></table>
+  <h3>Escenarios comparables A/B/C</h3>
+  ${table(['Escenario', 'EqLA₁₀', 'k₁ / n', 'Hold estimado', 'Pico / límite', 'PRV instalada / requerida', 'Viabilidad de screening'], preTestScenarioRows)}
+  <h3>Checklist de preparación y riesgos</h3>
+  ${table(['Grupo', 'Ítem', 'Estado', 'Detalle'], preTestCheckRows)}
+  <h3>Riesgos y puntos de atención</h3>
+  ${
+    preTest.risks.length === 0
+      ? '<p class="muted">Sin riesgos destacados con los datos actuales.</p>'
+      : `<ul class="small">${preTest.risks.map((risk) => `<li>${escapeHtml(risk)}</li>`).join('')}</ul>`
+  }
+  <h3>Plan de medición en sitio</h3>
+  ${preTestPlanHtml}
+  <p class="small muted">${escapeHtml(preTest.disclaimer)}</p>
+
+  <h2>7. Metadatos del proyecto</h2>
   <table class="kv"><tbody>${projectRows}</tbody></table>
 
   <h2>Anexo · Reporte textual completo</h2>

@@ -22,7 +22,7 @@ Checklist operativo para que futuras sesiones mantengan consistencia, velocidad 
 5. **Reconstrucción de `RackVolScene`:** `Viewport3D` mantiene callbacks en `cbRef.current` para montar la escena una sola vez; no agregues dependencias al `useEffect` de creación de escena.
 6. **Sincronización de persistencia:** cuando cambies `WorkspaceState`, actualiza en paralelo `src/types/rackvol.ts` (`createDefault*`) y `src/db/rackvolDb.ts` (`sanitizeWorkspace`).
 7. **Rango de concentraciones:** `designConcPct` en `rackvolDb.ts` debe permanecer amplio (`2..70`) para no truncar halocarbonos ni inertes.
-8. **Tab de `SimulatorModal`:** conservar la sincronización durante render (`if (open !== prevOpen)`) para evitar el parpadeo de 1 frame al abrir directo en `Ensayo`, `Agentes` o `Aprender`.
+8. **Tab de `SimulatorModal`:** conservar la sincronización durante render (`if (open !== prevOpen)`) para evitar el parpadeo de 1 frame al abrir directo en `Ensayo`, `Pre-ensayo`, `Agentes` o `Aprender`.
 
 ---
 
@@ -63,11 +63,11 @@ Checklist operativo para que futuras sesiones mantengan consistencia, velocidad 
 1. Declara el campo y su default en `src/types/rackvol.ts`.
 2. Añade saneamiento/rango en `sanitizeWorkspace()` (`src/db/rackvolDb.ts`).
 3. Conéctalo a la UI correspondiente y, si es relevante para el técnico, inclúyelo en `buildTextReport`/`buildTsvReport` (`calculations.ts`) y `SummaryModal.tsx`.
-4. Si el campo debe pasar a FanTestic Integrity, agrégalo en `buildFanTesticHandoff()` y `buildFanTesticFieldRows()` (`src/utils/fantestic.ts`) y actualiza `doc/MODELOS_Y_FORMULAS.md` §7.
+4. Si el campo debe pasar a FanTestic Integrity, agrégalo en `buildFanTesticHandoff()` y `buildFanTesticFieldRows()` (`src/utils/fantestic.ts`) y actualiza `doc/MODELOS_Y_FORMULAS.md` §7. Si afecta al pre-ensayo, revisa también `src/utils/preTest.ts` (escenarios, checklist, plan) y la sección 6 de `technicalReport.ts`.
 
 ### E. Traspaso a FanTestic Integrity (`src/utils/fantestic.ts`)
 1. La integración es un **traspaso honesto de campos y lecturas**: nunca genera `.fxml` ni un informe certificado; el archivo de ensayo y el cálculo final los produce FanTestic Integrity y los valida el AHJ.
-2. `buildFanTesticHandoff()` arma el objeto `rackvol-fantestic-handoff/2` usando también `state.project` (`ProjectMetadata`: edificio, dirección, cliente, operador, fecha/hora, ubicación del operador, base del volumen inundado y método de hold); `buildFanTesticFieldRows()` define las etiquetas de la UI de FanTestic (`Building and Extinguishant details`, `Agent`, `Hold time analysis: Total Enclosure Leakage`); `buildFanTesticFieldGuide()` arma la guía `.txt`; `buildFanTesticReadingsCsv()` exporta solo lecturas `source: 'manual'` con signo FanTestic (`−` al despresurizar) y excluye `simulated`/DEMO.
+2. `buildFanTesticHandoff()` arma el objeto `rackvol-fantestic-handoff/3` usando también `state.project` (`ProjectMetadata`: edificio, dirección, cliente, operador, fecha/hora, ubicación del operador, base del volumen inundado y método de hold) y `preTest` (`src/utils/preTest.ts`: escenarios A/B/C, checklist, riesgos y plan de medición); `buildFanTesticFieldRows()` define las etiquetas de la UI de FanTestic (`Building and Extinguishant details`, `Agent`, `Hold time analysis: Total Enclosure Leakage`, `Pre-ensayo (screening)`); `buildFanTesticFieldGuide()` arma la guía `.txt` (incluye el plan de medición); `buildFanTesticReadingsCsv()` exporta solo lecturas `source: 'manual'` con signo FanTestic (`−` al despresurizar) y excluye `simulated`/DEMO.
 3. El formulario de metadatos y los botones viven en `SummaryModal.tsx` (copiar guía, `.txt`, `.json`, CSV de lecturas manuales); `App.tsx` pasa `onChangeProject` para autoguardar. Si agregas un agente en `GAS_AGENTS`, añade su equivalente en `FANTESTIC_AGENT_MAP` y alinea los protocolos de `PROTOCOL_MAP` con `Protocols.xml` de FanTestic.
 4. Amplía `tests/logic.test.ts` cuando cambies el handoff, la sanitización de `project` o los cálculos de plenums.
 

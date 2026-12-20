@@ -7,6 +7,7 @@ import {
   HoldModelComparisonEntry,
   NeutralPlaneInfo,
 } from '../../utils/ventingModel';
+import { PreTestCurvePoint, PreTestScenarioResult } from '../../utils/preTest';
 
 export const LeakCurveChart: React.FC<{
   readings: FanTestReading[];
@@ -503,6 +504,268 @@ export const RoomProfileDiagram: React.FC<{
           0.0m
         </text>
       </svg>
+    </div>
+  );
+};
+
+
+export const PreTestCurveChart: React.FC<{
+  points: PreTestCurvePoint[];
+  scenarios: PreTestScenarioResult[];
+  uncertaintyPct: number;
+  targetPressurePa: number;
+  standard: 'nfpa2001' | 'iso14520';
+}> = ({ points, scenarios, uncertaintyPct, targetPressurePa, standard }) => {
+  const width = 540;
+  const height = 238;
+  const pad = { left: 52, right: 20, top: 18, bottom: 34 };
+  const plotW = width - pad.left - pad.right;
+  const plotH = height - pad.top - pad.bottom;
+
+  if (points.length < 2) {
+    return (
+      <div className="flex flex-col items-center justify-center gap-1 h-36 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-dashed border-slate-300 dark:border-slate-700 px-4 text-center">
+        <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+          Sin curva esperada
+        </span>
+        <span className="text-[10px] text-slate-500 dark:text-slate-400">
+          Ajusta el recinto o el perfil de fuga para generar los escenarios.
+        </span>
+      </div>
+    );
+  }
+
+  const xMin = 4;
+  const xMax = 100;
+  const allY: number[] = [];
+  for (const pt of points) {
+    allY.push(pt.flowLowerM3h, pt.flowUpperM3h, pt.flowScenarioBM3h, pt.flowScenarioCM3h);
+  }
+  const yMin = Math.max(0.05, Math.min(...allY) * 0.75);
+  const yMax = Math.max(yMin * 1.6, Math.max(...allY) * 1.25);
+  const lx0 = Math.log(xMin);
+  const lx1 = Math.log(xMax);
+  const ly0 = Math.log(yMin);
+  const ly1 = Math.log(yMax);
+  const x = (v: number) =>
+    pad.left + ((Math.log(Math.max(xMin, Math.min(xMax, v))) - lx0) / (lx1 - lx0)) * plotW;
+  const y = (v: number) =>
+    pad.top +
+    (1 - (Math.log(Math.max(yMin, Math.min(yMax, v))) - ly0) / (ly1 - ly0)) * plotH;
+
+  const linePath = (getter: (pt: PreTestCurvePoint) => number) =>
+    points
+      .map((pt, i) => `${i === 0 ? 'M' : 'L'}${x(pt.pressurePa).toFixed(1)},${y(getter(pt)).toFixed(1)}`)
+      .join(' ');
+
+  const bandPath =
+    points
+      .map((pt, i) => `${i === 0 ? 'M' : 'L'}${x(pt.pressurePa).toFixed(1)},${y(pt.flowUpperM3h).toFixed(1)}`)
+      .join(' ') +
+    ' ' +
+    [...points]
+      .reverse()
+      .map((pt) => `L${x(pt.pressurePa).toFixed(1)},${y(pt.flowLowerM3h).toFixed(1)}`)
+      .join(' ') +
+    ' Z';
+
+  const xTicks = [5, 10, 20, 35, 50, 75, 100];
+  const yTicksBase = [0.5, 1, 2.5, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000];
+  const yTicks = yTicksBase.filter((v) => v > yMin && v < yMax);
+  const bColor = '#f59e0b';
+  const cColor = '#10b981';
+  const target = Math.max(xMin, Math.min(xMax, targetPressurePa));
+
+  return (
+    <div className="rounded-lg bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 border-b border-slate-200 dark:border-slate-700">
+        <span className="text-[10px] font-semibold text-slate-700 dark:text-slate-200">
+          Curva Q–ΔP esperada · banda de incertidumbre ±{Math.round(uncertaintyPct * 100)} %
+        </span>
+        <div className="flex flex-wrap items-center gap-2.5 text-[9px] text-slate-500 dark:text-slate-400">
+          <span className="inline-flex items-center gap-1">
+            <i className="w-2 h-2 rounded-full bg-cyan-500" /> A base
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <i className="w-2 h-2 rounded-full" style={{ backgroundColor: bColor }} /> B +50 %
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <i className="w-2 h-2 rounded-full" style={{ backgroundColor: cColor }} /> C −35 %
+          </span>
+        </div>
+      </div>
+      <div className="overflow-x-auto rv-scroll">
+        <svg
+          viewBox={`0 0 ${width} ${height}`}
+          className="block w-full min-w-[340px] h-auto"
+          role="img"
+          aria-label="Curva caudal versus presión esperada con banda de incertidumbre y escenarios A, B y C"
+        >
+          <rect
+            x={x(10)}
+            y={pad.top}
+            width={Math.max(2, x(standard === 'iso14520' ? 60 : 50) - x(10))}
+            height={plotH}
+            fill="currentColor"
+            className="text-sky-500/6 dark:text-sky-400/8"
+          />
+          {xTicks.map((tick) => (
+            <g key={`pt-x-${tick}`}>
+              <line
+                x1={x(tick)}
+                y1={pad.top}
+                x2={x(tick)}
+                y2={pad.top + plotH}
+                stroke="currentColor"
+                className="text-slate-200 dark:text-slate-700"
+                strokeDasharray={tick === 10 || tick === 50 || tick === 60 ? '0' : '3 4'}
+                strokeOpacity={tick === 10 || tick === 50 || tick === 60 ? 0.9 : 0.55}
+              />
+              <text
+                x={x(tick)}
+                y={height - 14}
+                textAnchor="middle"
+                fontSize="9"
+                fill="currentColor"
+                className="text-slate-500 dark:text-slate-400 font-mono"
+              >
+                {tick}
+              </text>
+            </g>
+          ))}
+          {yTicks.map((tick) => (
+            <g key={`pt-y-${tick}`}>
+              <line
+                x1={pad.left}
+                y1={y(tick)}
+                x2={pad.left + plotW}
+                y2={y(tick)}
+                stroke="currentColor"
+                className="text-slate-200 dark:text-slate-700"
+                strokeDasharray="3 4"
+              />
+              <text
+                x={pad.left - 6}
+                y={y(tick) + 3}
+                textAnchor="end"
+                fontSize="8.5"
+                fill="currentColor"
+                className="text-slate-500 dark:text-slate-400 font-mono"
+              >
+                {tick}
+              </text>
+            </g>
+          ))}
+
+          <line
+            x1={pad.left}
+            y1={pad.top + plotH}
+            x2={pad.left + plotW}
+            y2={pad.top + plotH}
+            stroke="currentColor"
+            className="text-slate-400 dark:text-slate-500"
+          />
+          <line
+            x1={pad.left}
+            y1={pad.top}
+            x2={pad.left}
+            y2={pad.top + plotH}
+            stroke="currentColor"
+            className="text-slate-400 dark:text-slate-500"
+          />
+
+          <text
+            x={pad.left + plotW / 2}
+            y={height - 2}
+            textAnchor="middle"
+            fontSize="9"
+            fill="currentColor"
+            className="text-slate-500 dark:text-slate-400"
+          >
+            ΔP inducida (Pa)
+          </text>
+          <text
+            x="12"
+            y={pad.top + plotH / 2}
+            textAnchor="middle"
+            fontSize="9"
+            fill="currentColor"
+            className="text-slate-500 dark:text-slate-400"
+            transform={`rotate(-90 12 ${pad.top + plotH / 2})`}
+          >
+            Caudal (m³/h)
+          </text>
+
+          {/* Línea de presión objetivo */}
+          <line
+            x1={x(target)}
+            y1={pad.top}
+            x2={x(target)}
+            y2={pad.top + plotH}
+            stroke="#6366f1"
+            strokeWidth="1.1"
+            strokeDasharray="4 3"
+          />
+          <text
+            x={Math.min(pad.left + plotW - 4, x(target) + 4)}
+            y={pad.top + 10}
+            fontSize="8.2"
+            fill="#4f46e5"
+            className="font-mono font-bold"
+          >
+            ΔP {Math.round(targetPressurePa)} Pa
+          </text>
+
+          {/* Banda de incertidumbre alrededor del escenario A */}
+          <path d={bandPath} fill="#06b6d4" fillOpacity="0.16" stroke="none" />
+          <path
+            d={linePath((pt) => pt.flowUpperM3h)}
+            fill="none"
+            stroke="#06b6d4"
+            strokeOpacity="0.45"
+            strokeWidth="1"
+            strokeDasharray="2 3"
+          />
+          <path
+            d={linePath((pt) => pt.flowLowerM3h)}
+            fill="none"
+            stroke="#06b6d4"
+            strokeOpacity="0.45"
+            strokeWidth="1"
+            strokeDasharray="2 3"
+          />
+
+          {/* Escenarios comparables */}
+          {scenarios.find((s) => s.id === 'C') && (
+            <path
+              d={linePath((pt) => pt.flowScenarioCM3h)}
+              fill="none"
+              stroke={cColor}
+              strokeWidth="1.9"
+              strokeDasharray="5 3"
+            />
+          )}
+          {scenarios.find((s) => s.id === 'B') && (
+            <path
+              d={linePath((pt) => pt.flowScenarioBM3h)}
+              fill="none"
+              stroke={bColor}
+              strokeWidth="1.9"
+              strokeDasharray="6 3"
+            />
+          )}
+          <path
+            d={linePath((pt) => pt.flowExpectedM3h)}
+            fill="none"
+            stroke="#0891b2"
+            strokeWidth="2.3"
+          />
+        </svg>
+      </div>
+      <div className="px-2.5 py-1 text-[9px] text-slate-500 dark:text-slate-400 border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40">
+        Escala log-log. La banda es una referencia educativa de incertidumbre de screening; no es un
+        intervalo de confianza estadístico ni una curva medida.
+      </div>
     </div>
   );
 };
