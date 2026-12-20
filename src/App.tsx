@@ -47,6 +47,11 @@ import {
   RoomObject,
 } from './types/rackvol';
 import { getObjectPreset } from './data/objectCatalog';
+import {
+  createWorkspaceFromTemplate,
+  getRoomTemplate,
+  RoomTemplateId,
+} from './data/roomTemplates';
 import { TrainingScenario } from './data/trainingData';
 import { useGlobalShortcuts } from './hooks/useGlobalShortcuts';
 import { useWorkspaceHistory } from './hooks/useWorkspaceHistory';
@@ -914,6 +919,37 @@ export function App() {
     [projects.length, replaceWorkspace, showToast]
   );
 
+  const handleCreateProjectFromTemplate = useCallback(
+    async (templateId: RoomTemplateId, dismissWelcome = false) => {
+      clearPendingSave();
+      await saveWorkspace(latestWorkspaceRef.current, currentProjectIdRef.current);
+      const id = `proj-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+      const template = getRoomTemplate(templateId);
+      const basePreferences = latestWorkspaceRef.current.preferences;
+      const preferences = dismissWelcome
+        ? {
+            ...basePreferences,
+            help: { ...basePreferences.help, showWelcomeHelp: false },
+          }
+        : basePreferences;
+      const next = createWorkspaceFromTemplate(templateId, {
+        name: template.name,
+        preferences,
+      });
+      await saveWorkspace(next, id);
+      replaceWorkspace(next);
+      setCurrentProjectId(id);
+      resetSimulationState();
+      setActiveModal(null);
+      setProjects(await listProjects());
+      showToast(
+        `Proyecto «${next.room.name}» creado desde la plantilla «${template.name}» (sin lecturas de ensayo).`,
+        'success'
+      );
+    },
+    [replaceWorkspace, showToast]
+  );
+
   const handleSwitchProject = useCallback(
     async (id: string) => {
       if (id === currentProjectIdRef.current) return;
@@ -1458,6 +1494,7 @@ export function App() {
         onDuplicate={(id) => void handleDuplicateProject(id)}
         onRename={(id, name) => void handleRenameProject(id, name)}
         onDelete={(id) => void handleDeleteProject(id)}
+        onApplyTemplate={(templateId) => void handleCreateProjectFromTemplate(templateId)}
       />
 
       <KeyboardHelpModal
@@ -1487,6 +1524,9 @@ export function App() {
           });
           setActiveModal({ type: 'help' });
         }}
+        onApplyTemplate={(templateId) =>
+          void handleCreateProjectFromTemplate(templateId, true)
+        }
       />
 
       {/* Notificación flotante (toast) */}

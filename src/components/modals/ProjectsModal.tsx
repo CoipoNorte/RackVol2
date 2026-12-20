@@ -9,8 +9,10 @@ import {
   X,
 } from 'lucide-react';
 import { ProjectSummary } from '../../utils/projects';
+import { RoomTemplateId } from '../../data/roomTemplates';
 import { cn } from '../../utils/cn';
 import { Modal } from '../Modal';
+import { TemplateGallery } from '../TemplateGallery';
 
 interface ProjectsModalProps {
   open: boolean;
@@ -22,6 +24,7 @@ interface ProjectsModalProps {
   onDuplicate: (id: string) => void;
   onRename: (id: string, name: string) => void;
   onDelete: (id: string) => void;
+  onApplyTemplate: (templateId: RoomTemplateId) => void;
 }
 
 function formatUpdatedAt(iso: string): string {
@@ -46,6 +49,7 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
   onDuplicate,
   onRename,
   onDelete,
+  onApplyTemplate,
 }) => {
   const [newName, setNewName] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -92,10 +96,10 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
       open={open}
       onClose={onClose}
       title="Proyectos guardados"
-      subtitle="Cada proyecto conserva su recinto, racks, estructura, ensayos y metadatos"
+      subtitle="Plantillas de recinto listas o tus proyectos guardados (recinto, racks, estructura, ensayos y metadatos)"
       icon={<FolderKanban className="w-4.5 h-4.5 text-slate-700 dark:text-slate-200" />}
       accentClass="bg-gradient-to-r from-slate-900 via-indigo-600 to-sky-500"
-      maxWidthClass="max-w-2xl"
+      maxWidthClass="max-w-3xl"
       footer={
         <>
           <span className="text-[10.5px] text-slate-500 dark:text-slate-400">
@@ -112,6 +116,22 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
       }
     >
       <div className="space-y-3">
+        <div className="space-y-1.5">
+          <div className="flex items-baseline justify-between gap-2">
+            <h3 className="text-[11px] font-bold uppercase tracking-wide text-slate-600 dark:text-slate-300">
+              Plantillas de recinto
+            </h3>
+            <span className="text-[10px] text-slate-500 dark:text-slate-400">
+              Crean un proyecto nuevo sin lecturas de ensayo ni datos de campo
+            </span>
+          </div>
+          <TemplateGallery onApply={onApplyTemplate} />
+        </div>
+
+        <div className="space-y-1.5">
+          <h3 className="text-[11px] font-bold uppercase tracking-wide text-slate-600 dark:text-slate-300">
+            Nuevo proyecto vacío
+          </h3>
         <div className="flex flex-col sm:flex-row gap-1.5 p-2.5 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800">
           <input
             type="text"
@@ -137,13 +157,18 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
             Crear proyecto
           </button>
         </div>
+        </div>
 
+        <div className="space-y-1.5">
+          <h3 className="text-[11px] font-bold uppercase tracking-wide text-slate-600 dark:text-slate-300">
+            Proyectos guardados
+          </h3>
         {ordered.length === 0 ? (
           <p className="p-4 text-center text-xs text-slate-500 dark:text-slate-400">
             No hay proyectos guardados todavía.
           </p>
         ) : (
-          <ul className="space-y-1.5 max-h-[52dvh] overflow-y-auto rv-scroll pr-0.5">
+          <ul className="space-y-1.5 max-h-[38dvh] overflow-y-auto rv-scroll pr-0.5">
             {ordered.map((p) => {
               const isCurrent = p.id === currentProjectId;
               const isEditing = editingId === p.id;
@@ -299,10 +324,13 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
             })}
           </ul>
         )}
+        </div>
 
         <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug">
-          Cada proyecto guarda su propio recinto, racks, estructura, ventilación/PRV, agente, ensayo
-          Fan Test y metadatos. Puedes exportar o importar un proyecto en JSON desde Ajustes → Datos.
+          Cada proyecto guarda su propio recinto, racks, mobiliario, estructura, ventilación/PRV, agente,
+          ensayo Fan Test y metadatos. Las plantillas solo definen geometría y mobiliario de partida:
+          las lecturas y resultados son siempre estimaciones de screening o datos que tú ingreses.
+          Puedes exportar o importar un proyecto en JSON desde Ajustes → Datos.
         </p>
       </div>
     </Modal>

@@ -14,6 +14,11 @@ import {
   OBJECT_PRESETS,
 } from '../src/data/objectCatalog';
 import {
+  createWorkspaceFromTemplate,
+  getRoomTemplate,
+  ROOM_TEMPLATES,
+} from '../src/data/roomTemplates';
+import {
   computeObjectDisplacedVolume,
   computeObjectPlacementGuides,
   findFreeObjectSpot,
@@ -53,6 +58,8 @@ import {
 import {
   arrangeRacks,
   computePlacementGuides,
+  doRectsCollide,
+  getDoorClearanceRect,
   resolveRackDragPosition,
   verifyNoCollisions,
 } from '../src/utils/rackLayout';
@@ -1240,4 +1247,121 @@ test('entrega 3: colisión SAT con huellas L/círculo, altura, arrastre, giro y 
     ),
     false
   );
+});
+
+test('entrega 4: plantillas de recinto coherentes, sin colisiones y sin lecturas fabricadas', () => {
+  assert.equal(ROOM_TEMPLATES.length, 6);
+  const ids = ROOM_TEMPLATES.map((t) => t.id);
+  assert.deepEqual(ids, ['server-room', 'office', 'laboratory', 'library', 'evidence', 'empty']);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.equal(getRoomTemplate('office').name, 'Oficina administrativa');
+  assert.equal(getRoomTemplate('inexistente' as never).id, 'empty');
+
+  const names = new Set<string>();
+  for (const template of ROOM_TEMPLATES) {
+    names.add(template.name);
+    const ws = createWorkspaceFromTemplate(template.id);
+
+    // Recinto válido y metadatos coherentes con la plantilla.
+    assert.equal(ws.version, WORKSPACE_VERSION);
+    assert.equal(ws.room.name, template.name);
+    assert.equal(ws.room.width, template.room.width);
+    assert.equal(ws.room.length, template.room.length);
+    assert.equal(ws.room.height, template.room.height);
+    assert.ok(ws.room.protectedHeight > 0 && ws.room.protectedHeight <= ws.room.height);
+    assert.ok(ws.room.width >= 1.8 && ws.room.length >= 1.8);
+    assert.equal(ws.gasAgent, template.gasAgent);
+    assert.deepEqual(ws.features.windows, []);
+    assert.deepEqual(ws.features.leaks, []);
+    assert.deepEqual(ws.features.hvacUnits, []);
+    assert.deepEqual(ws.features.prvs, []);
+    assert.equal(ws.door.fanActive, true);
+
+    // Ensayo limpio: la plantilla nunca fabrica lecturas manuales ni DEMO.
+    assert.deepEqual(ws.fanTest.readings, []);
+    assert.equal(ws.project.buildingDescription, '');
+    assert.equal(ws.project.customerDetails, '');
+
+    // Racks: sin colisiones, dentro de la sala y con despeje de puerta libre.
+    assert.equal(ws.racks.length, template.racks.length);
+    if (ws.racks.length > 0) {
+      assert.equal(verifyNoCollisions(ws.racks, ws.room), true, `${template.id}: colisión de racks`);
+    }
+    const doorRect = getDoorClearanceRect(ws.door, ws.room, 0.65);
+    for (const rack of ws.racks) {
+      assert.equal(doRectsCollide(rack, doorRect, 0), false, `${template.id}: ${rack.label} tapa la puerta`);
+    }
+
+    // Objetos: dimensiones del catálogo, dentro del recinto y sin colisiones reales.
+    assert.equal(ws.objects.length, template.objects.length);
+    for (const obj of ws.objects) {
+      const preset = getObjectPreset(obj.presetId);
+      assert.ok(preset, `${template.id}: preset inexistente ${obj.presetId}`);
+      assert.equal(obj.width, preset!.width);
+      assert.equal(obj.depth, preset!.depth);
+      assert.equal(obj.height, preset!.height);
+      assert.equal(obj.footprint, preset!.footprint);
+      assert.equal(obj.volumeMode, preset!.volumeMode);
+      assert.equal(obj.volumeM3, preset!.displacedVolumeM3);
+      assert.equal(
+        isObjectPlacementValid(obj, ws.objects, ws.racks, ws.room),
+        true,
+        `${template.id}: ${obj.label} inválido o en colisión`
+      );
+      assert.equal(
+        obj.x + 0 >= 0 && obj.x <= ws.room.width && obj.z >= 0 && obj.z <= ws.room.length,
+        true
+      );
+    }
+
+    // Saneamiento: conserva racks/objetos y no introduce lecturas.
+    const sanitized = sanitizeWorkspace(JSON.parse(JSON.stringify(ws)) as unknown);
+    assert.equal(sanitized.racks.length, ws.racks.length);
+    assert.equal(sanitized.objects.length, ws.objects.length);
+    assert.deepEqual(
+      sanitized.objects.map((o) => o.id),
+      ws.objects.map((o) => o.id)
+    );
+    assert.deepEqual(sanitized.fanTest.readings, []);
+
+    // Métricas coherentes: volumen neto <= bruto y mobiliario descontado.
+    const metrics = computeRoomMetrics(sanitized.room, sanitized.racks, sanitized.features, sanitized.objects);
+    assert.ok(metrics.grossVolume > 0);
+    assert.ok(metrics.netVolume >= 0 && metrics.netVolume <= metrics.grossVolume);
+    const expectedObjectsVolume = sanitized.objects.reduce(
+      (acc, o) => acc + computeObjectDisplacedVolume(o),
+      0
+    );
+    near(metrics.objectsVolume, expectedObjectsVolume, 1e-6);
+  }
+  assert.equal(names.size, 6, 'nombres de plantilla únicos');
+
+  // Preferencias del usuario respetadas y nombre personalizado aplicado.
+  const prefs = createDefaultPreferences();
+  prefs.theme = 'dark';
+  prefs.showObjects = false;
+  const custom = createWorkspaceFromTemplate('office', {
+    name: 'Oficina Norte',
+    preferences: prefs,
+  });
+  assert.equal(custom.room.name, 'Oficina Norte');
+  assert.equal(custom.preferences.theme, 'dark');
+  assert.equal(custom.preferences.showObjects, false);
+
+  // La sala vacía arranca sin racks ni objetos y el volumen neto iguala al bruto.
+  const empty = createWorkspaceFromTemplate('empty');
+  assert.equal(empty.racks.length, 0);
+  assert.equal(empty.objects.length, 0);
+  const emptyMetrics = computeRoomMetrics(empty.room, empty.racks, empty.features, empty.objects);
+  near(emptyMetrics.netVolume, emptyMetrics.grossVolume, 1e-6);
+
+  // La sala de servidores conserva los 6 racks con numeración consecutiva.
+  const server = createWorkspaceFromTemplate('server-room');
+  assert.equal(server.racks.length, 6);
+  assert.deepEqual(
+    server.racks.map((r) => r.label),
+    ['R-01', 'R-02', 'R-03', 'R-04', 'R-05', 'R-06']
+  );
+  assert.equal(server.nextRackNumber, 7);
+  assert.equal(server.lastRackTemplate.depth, 1.0);
 });

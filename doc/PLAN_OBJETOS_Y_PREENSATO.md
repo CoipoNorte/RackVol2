@@ -35,10 +35,11 @@
 - [x] Resaltado de selección/hover/colisión en `roomObjects.ts` (`setHighlight` y marco de aristas), callbacks `onObjectSelect`/`onObjectMoveEnd`/`onObjectOpen`/`onObjectDrag` en `RackVolScene`/`Viewport3D`.
 - [x] Pruebas puras de Entrega 3 en `tests/logic.test.ts` (SAT con rotación, L, círculo, solapamiento vertical, arrastre con snap/bloqueo, giro con reubicación y guías) y documentación actualizada.
 
-### Entrega 4 — Terrarios listos (pendiente)
-- [ ] `src/data/roomTemplates.ts` con Sala de servidores, Oficina, Laboratorio, Biblioteca/archivo, Bodega de evidencia y Sala vacía.
-- [ ] Tarjetas en **Proyectos**/bienvenida; las plantillas no fabrican lecturas manuales ni datos de ensayo.
-- [ ] Pruebas de saneamiento y coherencia de volúmenes/colisiones.
+### Entrega 4 — Terrarios listos (completada)
+- [x] `src/data/roomTemplates.ts` con las 6 plantillas: **Sala de servidores** (6 racks), **Oficina administrativa**, **Laboratorio de análisis**, **Biblioteca y archivo**, **Bodega de evidencia** y **Sala vacía**.
+- [x] `createWorkspaceFromTemplate(templateId, { name, preferences })` construye un `WorkspaceState` completo usando dimensiones/volumen de `OBJECT_PRESETS`, respeta las preferencias del usuario y deja el ensayo siempre limpio (`fanTest.readings = []`, metadatos vacíos; sin fabricar lecturas manuales ni datos de campo).
+- [x] Tarjetas reutilizables (`src/components/TemplateGallery.tsx`) en **Proyectos** (crea un proyecto nuevo desde la plantilla) y en la **bienvenida** (aplica la plantilla, descarta la bienvenida y abre el proyecto).
+- [x] Pruebas en `tests/logic.test.ts`: recinto dentro de límites, racks sin colisiones y con despeje de puerta, objetos válidos con saturación SAT/huella/altura, saneamiento que conserva elementos, ausencia de lecturas y coherencia de volúmenes (incluida sala vacía con neto = bruto).
 
 ### Entrega 5 — Pre-ensayo (pendiente)
 - [ ] Pestaña **Pre-ensayo** en el simulador: escenarios comparables A/B/C, curva Q–ΔP esperada con banda de incertidumbre, análisis de viabilidad con lenguaje de screening, checklist de preparación/riesgos y plan de medición exportable.

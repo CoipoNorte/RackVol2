@@ -33,6 +33,8 @@
 | `src/scene/builders/rackMesh.ts` | 337 | Pool compartido de materiales y construcción por rack (cuerpo, patas, placa, flecha frontal, corona más alto, halo). |
 | `src/scene/builders/blowerDoor.ts` | 400 | Puerta *Fan Test* (marco, bastidor de aluminio, tela roja con orificio circular real, ventilador amarillo giratorio, mangueras, manómetro y zona de despeje). |
 | `src/scene/builders/annotations.ts` | 443 | Ejes `X/Y/Z`, cotas 3D/CSS2D de recinto (desde piso terminado) y rack más alto, etiqueta `Fan Test`, anillo exterior y medallones cardinales (`Sprite` con `depthTest`). |
+| `src/data/roomTemplates.ts` | ~300 | Plantillas puras de recinto (6 terrarios: servidores, oficina, laboratorio, biblioteca, bodega y vacía) y `createWorkspaceFromTemplate` / `getRoomTemplate`; no generan lecturas de ensayo. |
+| `src/components/TemplateGallery.tsx` | ~115 | Tarjetas de plantillas reutilizadas en **Proyectos** y en la bienvenida. |
 | `src/scene/builders/roomObjects.ts` | ~410 | Render procedural de `RoomObject` (caja, L, cilindro y detalles por preset), huella en piso, marco de selección/colisión (`setHighlight`), etiqueta CSS2D, firma visual y `dispose()`. |
 | `src/scene/builders/roomStructure.ts` | ~760 | Estructura del recinto: piso/cielo falso, ventanas, fugas, equipos HVAC, rejillas PRV, etiquetas CSS2D, marcadores de cota y `updateRoomStructureVisibility` (grupos `windowsGroup`, `leaksGroup`, `hvacGroup`, `prvGroup`). |
 | `src/scene/builders/inertGasSim.ts` | 667 | Simulación volumétrica en 3 fases (boquillas, envolvente GLSL con FBM, interfase, estratos y partículas). |

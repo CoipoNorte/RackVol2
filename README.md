@@ -21,6 +21,7 @@ Aplicación web 3D interactiva (construida con **Three.js**, **React**, **TypeSc
   - Simulación animada de descarga de gas y de presurización/despresurización (`+Pa` / `-Pa`).
   - Mobiliario y equipos del recinto renderizados en 3D con etiquetas, elevación, capa visible propia, selección con marco, arrastre con snap/guías/HUD y colisión exacta (SAT, huellas L/círculo y solapamiento vertical).
   - Tema claro/oscuro y capas configurables (cotas, grilla, boquillas, cielo/piso falso, ventanas, fugas, HVAC, PRV y mobiliario).
+- **Plantillas de recinto listas:** en **Proyectos** o en la tarjeta de bienvenida elige **Sala de servidores**, **Oficina administrativa**, **Laboratorio de análisis**, **Biblioteca y archivo**, **Bodega de evidencia** o **Sala vacía**. Cada plantilla crea un proyecto nuevo con recinto, puerta, racks y mobiliario de ejemplo, sin lecturas de ensayo ni datos de campo fabricados.
 - **Inventario de racks y mobiliario/equipos:**
   - Modal **Inventario** con pestañas **Racks** y **Mobiliario y equipos**: catálogo de más de 40 presets (oficina, cómputo, electrodomésticos, laboratorio, biblioteca y bodega) con búsqueda y filtro por categoría.
   - Edición numérica de dimensiones, posición, rotación, elevación, modo/volumen y notas; duplicar, eliminar y vaciar por pestaña.
