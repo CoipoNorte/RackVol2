@@ -8,7 +8,7 @@
 | `src/index.css` | 372 | Tailwind v4, `@custom-variant dark`, fuentes (`Inter`, `Space Grotesk`, `JetBrains Mono`), sliders `.rv-range`, scrollbars `.rv-scroll`, utilidades `.rv-no-scrollbar`, estilos CSS2D (`.rv-dim-*`, `.rv-axis-*`, `.rv-door-tag`) y animaciones de modales/toasts. |
 | `src/App.tsx` | ~1150 | Orquestador central de estado (`useWorkspaceHistory` con deshacer/rehacer global), multi-proyecto (`projects`, `currentProjectId`), carga/guardado debounced en `IndexedDB`, coordinación de modales (`ActiveModal`), simulación activa (`airflowMode`, `gasStatus`), `toasts` y manejo de escenarios/JSON. |
 | `src/types/rackvol.ts` | ~780 | Todos los tipos del dominio (`RoomObject`, `WorkspaceState` v4), límites (`ROOM_LIMITS`, `RACK_LIMITS`, `ROOM_OBJECT_LIMITS`), presets de racks, catálogo `GAS_AGENTS` (10 agentes), `LEAK_PROFILES`, `CYLINDER_SPECS`, `INTEGRITY_STANDARD_META`, `createDefault*()`. |
-| `src/data/objectCatalog.ts` | ~550 | Catálogo puro de 40+ presets de mobiliario/equipos (`OBJECT_PRESETS`, categorías, dimensiones, volumen realista, huella y color), `OBJECT_CATEGORY_META`, `getObjectPreset()` y `getObjectPresetsByCategory()`. |
+| `src/data/objectCatalog.ts` | 749 | Catálogo puro de 50+ presets de mobiliario/equipos (`OBJECT_PRESETS`, categorías, dimensiones, volumen realista, huella y color), `OBJECT_CATEGORY_META`, `getObjectPreset()` y `getObjectPresetsByCategory()`. |
 | `src/utils/objectGeometry.ts` | ~560 | Geometría/volumen y edición de objetos: `computeObjectDisplacedVolume`, `objectVolumeWithinHeight`, `getObjectFootprintRects`, `getObjectWorldFootprint` (box/L/círculo), colisión SAT y franja vertical (`doFootprintShapesCollide`, `objectCollidesWithObjects`/`Racks`, `isObjectPlacementValid`), `findFreeObjectSpot` con huellas exactas, `findNearestValidObjectPlacement`, `resolveObjectDragPosition` y `computeObjectPlacementGuides`. |
 | `src/db/rackvolDb.ts` | ~860 | Persistencia `IndexedDB` (`rackvol_db`) multi-proyecto (`projects_index`, `project:<id>`), respaldo `localStorage`, respaldo en memoria y `sanitizeWorkspace()` (incluye `sanitizeRoomObjects`). |
 | `src/hooks/useMediaQuery.ts` | 23 | Hook reactivo sobre `window.matchMedia`. |
@@ -17,7 +17,7 @@
 | `src/utils/shortcuts.ts` | ~430 | Catálogo `SHORTCUTS` (6 grupos), `normalizeShortcutCombo`, `comboFromKeyboardEvent`, `getShortcutKeys`, `findShortcutConflict`, `setShortcutBinding` y `resolveShortcutIdFromCombo`. |
 | `src/utils/projects.ts` | ~85 | Helpers puros de multi-proyecto: `ProjectSummary`, `createProjectWorkspace()`, `duplicateProjectWorkspace()`, `sanitizeProjectName()`, `summarizeProject()`. |
 | `src/utils/technicalReport.ts` | ~480 | Generador de informe técnico HTML autocontenido e imprimible con aviso de screening, tablas de recinto/estructura/racks/mobiliario/lecturas, resumen de objetos por categoría, sección de pre-ensayo (escenarios A/B/C, checklist y plan de medición) y anexo textual. |
-| `src/data/trainingData.ts` | 399 | 6 casos prácticos (`TRAINING_SCENARIOS`), 10 preguntas (`QUIZ_QUESTIONS`) y 14 términos (`GLOSSARY_ITEMS`). |
+| `src/data/trainingData.ts` | 531 | 8 casos prácticos (`TRAINING_SCENARIOS`), 15 preguntas (`QUIZ_QUESTIONS`) y 19 términos (`GLOSSARY_ITEMS`). |
 | `src/utils/cn.ts` | 6 | Helper `clsx` + `tailwind-merge`. |
 | `src/utils/clipboard.ts` | 32 | Copia segura con `navigator.clipboard` y respaldo `textarea` + `execCommand('copy')`. |
 | `src/utils/calculations.ts` | ~460 | Volúmenes/áreas (`computeRoomMetrics` con features, HVAC, objetos y área PRV), redondeo/formato y generadores de reporte texto/TSV con detalle de ventanas, fugas, HVAC, PRV y mobiliario/equipos. |
@@ -64,7 +64,7 @@
 | `src/components/simulator/FlowAndHoldTab.tsx` | 534 | Controles `+Pa/-Pa/gas`, perfiles `EqLA₁₀`, sliders, comparativa de 3 modelos, gráficos y screening `PRV`. |
 | `src/components/simulator/ReadingsTab.tsx` | 652 | Protocolo `NFPA 2001`/`ISO 14520`, baseline, matriz QA, checklist, importador CSV/TSV, gráfico log-log, asistente `BCLA → F` y predictor `Q = k₁·ΔPⁿ`. |
 | `src/components/simulator/AgentsTab.tsx` | 488 | Filtro de familia, tarjetas o tabla comparativa de los 10 agentes, concentración `Clase A/B/C`, `S(T)`, cilindros y alertas `NOAEL/LOAEL`. |
-| `src/components/simulator/LearnTab.tsx` | 351 | 6 casos prácticos cargables en 1 clic, quiz diagnóstico de 10 preguntas y glosario buscable (14 términos). |
+| `src/components/simulator/LearnTab.tsx` | 351 | 8 casos prácticos cargables en 1 clic, quiz diagnóstico de 15 preguntas y glosario buscable (19 términos). |
 | `src/components/simulator/Charts.tsx` | ~740 | SVGs sin librerías externas: `LeakCurveChart`, `HoldTimeComparisonChart`, `RoomProfileDiagram` y `PreTestCurveChart` (curva Q–ΔP con banda y escenarios A/B/C). |
 
 ---

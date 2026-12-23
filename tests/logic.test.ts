@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   createDefaultPreferences,
   createDefaultWorkspace,
+  getGasAgentSpec,
   WORKSPACE_VERSION,
   type FanTestReading,
   type RoomObject,
@@ -10,9 +11,15 @@ import {
 } from '../src/types/rackvol';
 import {
   getObjectPreset,
+  OBJECT_CATEGORIES,
   OBJECT_CATEGORY_META,
   OBJECT_PRESETS,
 } from '../src/data/objectCatalog';
+import {
+  GLOSSARY_ITEMS,
+  QUIZ_QUESTIONS,
+  TRAINING_SCENARIOS,
+} from '../src/data/trainingData';
 import {
   createWorkspaceFromTemplate,
   getRoomTemplate,
@@ -496,6 +503,100 @@ test('pasillo central: 1, 6 y 14 racks sin colisiones, pasillo libre y sin mutar
   arrangeRacks(spineInput, 'spine', { ...base.room, width: 8, length: 9 }, base.door, options);
   assert.equal(JSON.stringify(spineInput), spineSnapshot, 'spine no muta la entrada');
   for (const r of spineInput) assert.equal('__lx' in r, false);
+});
+
+test('academia: 8 casos, 15 preguntas y 19 términos válidos y coherentes', () => {
+  assert.equal(TRAINING_SCENARIOS.length, 8);
+  assert.equal(QUIZ_QUESTIONS.length, 15);
+  assert.equal(GLOSSARY_ITEMS.length, 19);
+
+  const scenarioIds = new Set(TRAINING_SCENARIOS.map((s) => s.id));
+  assert.equal(scenarioIds.size, TRAINING_SCENARIOS.length);
+  assert.ok(scenarioIds.has('upper-leak-f025'));
+  assert.ok(scenarioIds.has('poor-seal-hfc125'));
+
+  const base = createDefaultWorkspace();
+  for (const sc of TRAINING_SCENARIOS) {
+    assert.ok(sc.title.trim() && sc.summary.trim() && sc.whatToLookFor.trim() && sc.lesson.trim(), sc.id);
+    assert.ok(['Básico', 'Intermedio', 'Avanzado'].includes(sc.difficulty), sc.id);
+    assert.ok(sc.accent.startsWith('border-l-'), sc.id);
+    assert.ok(getGasAgentSpec(sc.apply.gasAgent), sc.id);
+
+    const ft = { ...base.fanTest, ...sc.apply.fanTestPatch };
+    if (sc.apply.customReadings) {
+      assert.ok(sc.apply.customReadings.length > 0, sc.id);
+      for (const r of sc.apply.customReadings) {
+        assert.equal(r.source, 'simulated', sc.id);
+        assert.ok(r.inducedPressurePa > 0 && r.flowM3h > 0, sc.id);
+      }
+    } else if (sc.apply.generateReadings) {
+      const readings = simulateFanTestReadings(ft);
+      assert.ok(readings.length > 0, sc.id);
+      const analysis = analyzeFanTestReadings({ ...ft, readings });
+      assert.ok(analysis.averageExponent !== null && Number.isFinite(analysis.averageExponent), sc.id);
+      assert.ok(analysis.averageEla10Cm2 !== null && Number.isFinite(analysis.averageEla10Cm2), sc.id);
+    }
+  }
+
+  const quizIds = new Set(QUIZ_QUESTIONS.map((q) => q.id));
+  assert.equal(quizIds.size, QUIZ_QUESTIONS.length);
+  for (const q of QUIZ_QUESTIONS) {
+    assert.ok(q.question.trim() && q.explanation.trim() && q.tag.trim(), q.id);
+    assert.equal(q.options.length, 4, q.id);
+    assert.equal(new Set(q.options).size, 4, q.id);
+    assert.ok(Number.isInteger(q.correctIndex) && q.correctIndex >= 0 && q.correctIndex < 4, q.id);
+  }
+
+  const validCategories = new Set(['Ensayo', 'Física', 'Agentes', 'Normativa']);
+  const terms = new Set(GLOSSARY_ITEMS.map((g) => g.term));
+  assert.equal(terms.size, GLOSSARY_ITEMS.length);
+  for (const g of GLOSSARY_ITEMS) {
+    assert.ok(g.term.trim().length > 0 && g.definition.trim().length > 20, g.term);
+    assert.ok(validCategories.has(g.category), g.term);
+  }
+  for (const term of [
+    'Pleno (plenum)',
+    'Sobrepresión pico',
+    'Densidad relativa de vapor',
+    'Diferencia direccional',
+    'Coeficiente de determinación (R²)',
+  ]) {
+    assert.ok(terms.has(term), `falta el término ${term}`);
+  }
+});
+
+test('catálogo ampliado: presets nuevos de oficina, laboratorio y bodega', () => {
+  const additions: Array<[string, string]> = [
+    ['mesa-reunion', 'oficina'],
+    ['sofa-espera', 'oficina'],
+    ['pizarra-pared', 'oficina'],
+    ['macetero', 'oficina'],
+    ['autoclave', 'laboratorio'],
+    ['incubadora', 'laboratorio'],
+    ['microscopio', 'laboratorio'],
+    ['ducha-lavaojos', 'laboratorio'],
+    ['pallet-cajas', 'bodega'],
+    ['caja-fuerte', 'bodega'],
+    ['carro-transporte', 'bodega'],
+    ['bidon-industrial', 'bodega'],
+  ];
+
+  for (const [id, category] of additions) {
+    const preset = getObjectPreset(id);
+    assert.ok(preset, `falta el preset ${id}`);
+    assert.equal(preset?.category, category, id);
+    assert.ok(preset && OBJECT_CATEGORIES.includes(preset.category), id);
+    assert.ok(preset && preset.displacedVolumeM3 < preset.width * preset.depth * preset.height, id);
+    assert.ok(preset && preset.name.trim().length > 0 && preset.description.trim().length > 0, id);
+  }
+
+  for (const category of OBJECT_CATEGORIES) {
+    assert.ok(OBJECT_PRESETS.some((p) => p.category === category), category);
+  }
+  assert.equal(getObjectPreset('macetero')?.footprint, 'cylinder');
+  assert.equal(getObjectPreset('bidon-industrial')?.footprint, 'cylinder');
+  assert.equal(getObjectPreset('mesa-reunion')?.footprint, 'box');
+  assert.ok(OBJECT_PRESETS.length >= 50);
 });
 
 test('segmento 6: HVAC resta volumen, PRV instalada y reportes detallados', () => {

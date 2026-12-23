@@ -220,8 +220,8 @@ const LayoutPreview: React.FC<{ mode: LayoutMode; angle: number }> = ({ mode, an
     case 'rows':
       content = (
         <>
-          {[0, 1, 2].map((c) => rack(8 + c * 22, 11))}
-          {[0, 1, 2].map((c) => rack(8 + c * 22, 33))}
+          {[0, 1, 2].map((c) => rack(8 + c * 22, 11, 13, 8, `r1-${c}`))}
+          {[0, 1, 2].map((c) => rack(8 + c * 22, 33, 13, 8, `r2-${c}`))}
         </>
       );
       break;
@@ -277,9 +277,9 @@ const LayoutPreview: React.FC<{ mode: LayoutMode; angle: number }> = ({ mode, an
     case 'staggered':
       content = (
         <>
-          {[0, 1, 2].map((c) => rack(7 + c * 22, 10))}
-          {[0, 1, 2].map((c) => rack(17 + c * 22, 23))}
-          {[0, 1, 2].map((c) => rack(7 + c * 22, 36))}
+          {[0, 1, 2].map((c) => rack(7 + c * 22, 10, 13, 8, `s1-${c}`))}
+          {[0, 1, 2].map((c) => rack(17 + c * 22, 23, 13, 8, `s2-${c}`))}
+          {[0, 1, 2].map((c) => rack(7 + c * 22, 36, 13, 8, `s3-${c}`))}
         </>
       );
       break;

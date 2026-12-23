@@ -23,7 +23,7 @@ Aplicación web 3D interactiva (construida con **Three.js**, **React**, **TypeSc
   - Tema claro/oscuro y capas configurables (cotas, grilla, boquillas, cielo/piso falso, ventanas, fugas, HVAC, PRV y mobiliario).
 - **Plantillas de recinto listas:** en **Proyectos** o en la tarjeta de bienvenida elige **Sala de servidores**, **Oficina administrativa**, **Laboratorio de análisis**, **Biblioteca y archivo**, **Bodega de evidencia** o **Sala vacía**. Cada plantilla crea un proyecto nuevo con recinto, puerta, racks y mobiliario de ejemplo, sin lecturas de ensayo ni datos de campo fabricados.
 - **Inventario de racks y mobiliario/equipos:**
-  - Modal **Inventario** con pestañas **Racks** y **Mobiliario y equipos**: catálogo de más de 40 presets (oficina, cómputo, electrodomésticos, laboratorio, biblioteca y bodega) con búsqueda y filtro por categoría.
+  - Modal **Inventario** con pestañas **Racks** y **Mobiliario y equipos**: catálogo de más de 50 presets (oficina, cómputo, electrodomésticos, laboratorio, biblioteca y bodega) con búsqueda y filtro por categoría.
   - Edición numérica de dimensiones, posición, rotación, elevación, modo/volumen y notas; duplicar, eliminar y vaciar por pestaña.
   - El volumen desplazado del mobiliario se resta del volumen neto y del neto protegido (respetando la altura de la base); los objetos se reajustan al cambiar el tamaño del recinto.
 - **Gestión de racks sin colisiones:**
@@ -36,7 +36,7 @@ Aplicación web 3D interactiva (construida con **Three.js**, **React**, **TypeSc
   - Tres modelos educativos de Hold Time (`sharp`, `wide`, `continuous`), comparativa, curva de decaimiento, plano neutro y `EqLA₁₀` máxima admisible.
   - Screening de sobrepresión pico y **PRV** (sin etiquetas PASS/FAIL certificadas).
   - Catálogo de **10 agentes**, dimensionamiento, cilindros, concentraciones y cálculo de aire húmedo por elevación/temperatura/humedad.
-  - Academia con **6 casos prácticos**, **quiz de 10 preguntas** y **glosario**.
+  - Academia con **8 casos prácticos**, **quiz de 15 preguntas** y **glosario de 19 términos**.
   - **Pre-ensayo (screening):** pestaña propia con escenarios comparables **A/B/C**, curva Q–ΔP esperada con banda de incertidumbre según el origen de datos, checklist de preparación/riesgos y plan de medición exportable (copiar/`.txt`). También se integra en el informe HTML y en el handoff FanTestic.
 - **Traspaso a FanTestic Integrity:**
   - Guía de campos copiable / `.txt`, JSON `rackvol-fantestic-handoff/3` y CSV de lecturas manuales con signo FanTestic (`−` al despresurizar).

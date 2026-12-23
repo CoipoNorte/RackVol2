@@ -87,8 +87,8 @@ export const LearnTab: React.FC<LearnTabProps> = ({ onLoadScenario }) => {
       {/* Sub-navegación compacta */}
       <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80">
         {[
-          { id: 'cases' as const, label: 'Casos prácticos (6)', icon: FlaskConical },
-          { id: 'quiz' as const, label: 'Diagnóstico (10)', icon: Award },
+          { id: 'cases' as const, label: `Casos prácticos (${TRAINING_SCENARIOS.length})`, icon: FlaskConical },
+          { id: 'quiz' as const, label: `Diagnóstico (${QUIZ_QUESTIONS.length})`, icon: Award },
           { id: 'glossary' as const, label: 'Glosario técnico', icon: BookOpen },
         ].map((item) => {
           const Icon = item.icon;
