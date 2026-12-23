@@ -28,8 +28,7 @@ Checklist operativo para que futuras sesiones mantengan consistencia, velocidad 
 
 ## 3. Deuda técnica y detalles conocidos
 
-- **`tryArrangeSpine` (`src/utils/rackLayout.ts:788`):** adjunta temporalmente `__lx` directamente sobre los objetos `RackItem` de entrada (aunque el array original se copia superficialmente). Conviene refactorizarlo a un `Map<string, number>` local la próxima vez que se edite ese archivo.
-- **Modularización pendiente de archivos grandes:** `RackVolScene.ts` (`~1 294` líneas) y `rackLayout.ts` (`~1 304` líneas) son estables y funcionan bien, pero pueden dividirse (p. ej. `roomGeometry.ts` para paredes/tubería, y `layoutModes.ts` para las 6 modalidades avanzadas) si crecen más.
+- **Modularización pendiente de archivos grandes:** `RackVolScene.ts` (`~1 294` líneas) y `rackLayout.ts` (`~1 500` líneas) son estables y funcionan bien, pero pueden dividirse (p. ej. `roomGeometry.ts` para paredes/tubería, y `layoutModes.ts` para las 7 modalidades avanzadas) si crecen más.
 - **Pruebas:** `npm test` ejecuta `tests/logic.test.ts` con `scripts/run-tests.mjs` (esbuild + `node --test`). Las utilidades puras nuevas (p. ej. bindings de atajos o informe técnico) deben añadir su prueba allí; el CI de `.github/workflows/ci.yml` corre tipos, pruebas y build.
 - **Base path en despliegue:** `vite.config.ts` no fija `base` para que `vite build` funcione en previews genéricos; `deploy.sh` pasa `--base=/RackVol2/` explícitamente al compilar para GitHub Pages.
 - **Alcance físico pendiente (no implementado aún):**

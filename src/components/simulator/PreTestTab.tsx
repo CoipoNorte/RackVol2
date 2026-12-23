@@ -114,7 +114,10 @@ const ScenarioCard: React.FC<{ scenario: PreTestScenarioResult; requiredMin: num
 }) => {
   const styles = FEASIBILITY_STYLES[scenario.feasibility];
   return (
-    <div className={cn('p-2.5 rounded-xl border space-y-1.5', styles.card)}>
+    <article
+      aria-label={`Escenario ${scenario.label}`}
+      className={cn('p-2.5 rounded-xl border space-y-1.5', styles.card)}
+    >
       <div className="flex items-start justify-between gap-1.5">
         <div className="min-w-0">
           <div className="text-[11px] font-bold text-slate-900 dark:text-white leading-snug">
@@ -130,7 +133,7 @@ const ScenarioCard: React.FC<{ scenario: PreTestScenarioResult; requiredMin: num
             styles.badge
           )}
         >
-          <i className={cn('w-1.5 h-1.5 rounded-full', styles.dot)} />
+          <i aria-hidden="true" className={cn('w-1.5 h-1.5 rounded-full', styles.dot)} />
           {scenario.feasibilityLabel}
         </span>
       </div>
@@ -194,11 +197,13 @@ const ScenarioCard: React.FC<{ scenario: PreTestScenarioResult; requiredMin: num
       {scenario.riskNotes.length > 0 && (
         <ul className="text-[9px] text-slate-600 dark:text-slate-300 leading-snug list-disc pl-3.5 space-y-0.5">
           {scenario.riskNotes.slice(0, 2).map((note) => (
-            <li key={note}>{note}</li>
+            <li key={note} className="break-words">
+              {note}
+            </li>
           ))}
         </ul>
       )}
-    </div>
+    </article>
   );
 };
 
@@ -229,9 +234,9 @@ export const PreTestTab: React.FC<PreTestTabProps> = ({
   };
 
   return (
-    <div className="space-y-3">
+    <section aria-label="Pre-ensayo de screening" className="space-y-3">
       <div className="flex items-start gap-2 p-2.5 rounded-xl bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800 text-[10px] text-sky-900 dark:text-sky-200 leading-snug">
-        <Info className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+        <Info className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
         <p>
           <strong>Pre-ensayo de screening:</strong> compara escenarios A/B/C, estima la curva Q–ΔP
           esperada con banda de incertidumbre y genera un plan de medición. No etiqueta PASS/FAIL,
@@ -241,12 +246,18 @@ export const PreTestTab: React.FC<PreTestTabProps> = ({
       </div>
 
       {/* Resumen de viabilidad base */}
-      <div className={cn('p-3 rounded-xl border space-y-2', baseStyles.card)}>
+      <div
+        aria-labelledby="pretest-base-heading"
+        className={cn('p-3 rounded-xl border space-y-2', baseStyles.card)}
+      >
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0">
-            <div className="text-xs font-bold text-slate-900 dark:text-white">
+            <h3
+              id="pretest-base-heading"
+              className="text-xs font-bold text-slate-900 dark:text-white"
+            >
               Viabilidad de screening · escenario A (base)
-            </div>
+            </h3>
             <p className="text-[10px] text-slate-600 dark:text-slate-300 leading-snug mt-0.5">
               {assessment.dataSourceLabel}. Banda de incertidumbre ±{Math.round(assessment.uncertaintyPct * 100)} % (referencia educativa, no estadística).
             </p>
@@ -257,7 +268,7 @@ export const PreTestTab: React.FC<PreTestTabProps> = ({
               baseStyles.badge
             )}
           >
-            <i className={cn('w-1.5 h-1.5 rounded-full', baseStyles.dot)} />
+            <i aria-hidden="true" className={cn('w-1.5 h-1.5 rounded-full', baseStyles.dot)} />
             {base.feasibilityLabel}
           </span>
         </div>
@@ -298,9 +309,12 @@ export const PreTestTab: React.FC<PreTestTabProps> = ({
       </div>
 
       {/* Escenarios comparables A/B/C */}
-      <div className="space-y-1.5">
+      <div className="space-y-1.5" aria-labelledby="pretest-scenarios-heading">
         <div className="flex flex-wrap items-baseline justify-between gap-1">
-          <h3 className="text-[11px] font-bold uppercase tracking-wide text-slate-600 dark:text-slate-300">
+          <h3
+            id="pretest-scenarios-heading"
+            className="text-[11px] font-bold uppercase tracking-wide text-slate-600 dark:text-slate-300"
+          >
             Escenarios comparables A / B / C
           </h3>
           <span className="text-[9.5px] text-slate-500 dark:text-slate-400">
@@ -327,11 +341,62 @@ export const PreTestTab: React.FC<PreTestTabProps> = ({
         standard={fanTest.standard}
       />
 
+      {/* Alternativa textual accesible de la curva */}
+      <details className="rounded-xl bg-white dark:bg-slate-800/55 border border-slate-200 dark:border-slate-700">
+        <summary className="cursor-pointer select-none px-2.5 py-2 text-[10.5px] font-bold text-slate-700 dark:text-slate-200 rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60">
+          Ver tabla numérica de la curva Q–ΔP ({assessment.curve.length} puntos)
+        </summary>
+        <div className="overflow-x-auto rv-scroll max-h-56 border-t border-slate-200 dark:border-slate-700">
+          <table className="w-full text-[9.5px] text-right border-collapse">
+            <caption className="sr-only">
+              Caudal esperado y banda de incertidumbre para los escenarios A, B y C en función de la
+              presión diferencial
+            </caption>
+            <thead className="sticky top-0 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+              <tr>
+                <th scope="col" className="px-2 py-1 text-left font-bold">ΔP (Pa)</th>
+                <th scope="col" className="px-2 py-1 font-bold">A (m³/h)</th>
+                <th scope="col" className="px-2 py-1 font-bold">Banda inf.</th>
+                <th scope="col" className="px-2 py-1 font-bold">Banda sup.</th>
+                <th scope="col" className="px-2 py-1 font-bold">B +50 %</th>
+                <th scope="col" className="px-2 py-1 font-bold">C −35 %</th>
+              </tr>
+            </thead>
+            <tbody className="font-mono text-slate-700 dark:text-slate-200">
+              {assessment.curve.map((pt) => (
+                <tr
+                  key={pt.pressurePa}
+                  className="border-t border-slate-100 dark:border-slate-700/70"
+                >
+                  <th scope="row" className="px-2 py-0.5 text-left font-mono font-semibold">
+                    {fmtNum(pt.pressurePa, 1)}
+                  </th>
+                  <td className="px-2 py-0.5">{fmtNum(pt.flowExpectedM3h, 2)}</td>
+                  <td className="px-2 py-0.5">{fmtNum(pt.flowLowerM3h, 2)}</td>
+                  <td className="px-2 py-0.5">{fmtNum(pt.flowUpperM3h, 2)}</td>
+                  <td className="px-2 py-0.5">{fmtNum(pt.flowScenarioBM3h, 2)}</td>
+                  <td className="px-2 py-0.5">{fmtNum(pt.flowScenarioCM3h, 2)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </details>
+
       {/* Checklist preparación y riesgos */}
-      <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2">
+      <div
+        aria-labelledby="pretest-checklist-heading"
+        className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2"
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-xs font-bold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
-            <ClipboardList className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+          <h3
+            id="pretest-checklist-heading"
+            className="text-xs font-bold text-slate-900 dark:text-white inline-flex items-center gap-1.5"
+          >
+            <ClipboardList
+              className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400"
+              aria-hidden="true"
+            />
             Checklist de preparación y riesgos
           </h3>
           <div className="flex flex-wrap items-center gap-1 text-[9px] font-bold">
@@ -349,7 +414,7 @@ export const PreTestTab: React.FC<PreTestTabProps> = ({
             </span>
           </div>
         </div>
-        <ul className="space-y-1">
+        <ul aria-label="Checklist de preparación y riesgos" className="space-y-1">
           {assessment.checklist.map((item) => {
             const style = CHECK_STYLES[item.status];
             return (
@@ -357,7 +422,9 @@ export const PreTestTab: React.FC<PreTestTabProps> = ({
                 key={item.id}
                 className="flex items-start gap-2 rounded-lg bg-white/75 dark:bg-slate-900/55 border border-slate-200/70 dark:border-slate-700/70 px-2 py-1.5"
               >
-                <span className="mt-0.5">{style.icon}</span>
+                <span className="mt-0.5" aria-hidden="true">
+                  {style.icon}
+                </span>
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-[10.5px] font-bold text-slate-900 dark:text-white">
@@ -370,7 +437,7 @@ export const PreTestTab: React.FC<PreTestTabProps> = ({
                       {style.label}
                     </span>
                   </div>
-                  <p className="mt-0.5 text-[9.5px] text-slate-600 dark:text-slate-300 leading-snug">
+                  <p className="mt-0.5 text-[9.5px] text-slate-600 dark:text-slate-300 leading-snug break-words">
                     {item.detail}
                   </p>
                 </div>
@@ -382,24 +449,39 @@ export const PreTestTab: React.FC<PreTestTabProps> = ({
 
       {/* Riesgos y puntos de atención */}
       {assessment.risks.length > 0 && (
-        <div className="p-2.5 rounded-xl bg-amber-50/60 dark:bg-amber-950/25 border border-amber-200 dark:border-amber-800 space-y-1.5">
-          <h3 className="text-xs font-bold text-amber-950 dark:text-amber-200 inline-flex items-center gap-1.5">
-            <ShieldAlert className="w-3.5 h-3.5" />
+        <div
+          role="region"
+          aria-labelledby="pretest-risks-heading"
+          className="p-2.5 rounded-xl bg-amber-50/60 dark:bg-amber-950/25 border border-amber-200 dark:border-amber-800 space-y-1.5"
+        >
+          <h3
+            id="pretest-risks-heading"
+            className="text-xs font-bold text-amber-950 dark:text-amber-200 inline-flex items-center gap-1.5"
+          >
+            <ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" />
             Riesgos y puntos de atención
           </h3>
           <ul className="list-disc pl-4 space-y-1 text-[10px] text-amber-950/90 dark:text-amber-100/90 leading-snug">
             {assessment.risks.map((risk) => (
-              <li key={risk}>{risk}</li>
+              <li key={risk} className="break-words">
+                {risk}
+              </li>
             ))}
           </ul>
         </div>
       )}
 
       {/* Plan de medición exportable */}
-      <div className="p-2.5 rounded-xl bg-white dark:bg-slate-800/55 border border-slate-200 dark:border-slate-700 space-y-2">
+      <div
+        aria-labelledby="pretest-plan-heading"
+        className="p-2.5 rounded-xl bg-white dark:bg-slate-800/55 border border-slate-200 dark:border-slate-700 space-y-2"
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0">
-            <h3 className="text-xs font-bold text-slate-900 dark:text-white">
+            <h3
+              id="pretest-plan-heading"
+              className="text-xs font-bold text-slate-900 dark:text-white"
+            >
               Plan de medición exportable
             </h3>
             <p className="text-[9.5px] text-slate-500 dark:text-slate-400 leading-snug">
@@ -410,9 +492,9 @@ export const PreTestTab: React.FC<PreTestTabProps> = ({
             <button
               type="button"
               onClick={() => void handleCopyPlan()}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[10.5px] font-bold bg-slate-900 dark:bg-sky-500 text-white dark:text-slate-950 hover:bg-slate-800 dark:hover:bg-sky-400"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[10.5px] font-bold bg-slate-900 dark:bg-sky-500 text-white dark:text-slate-950 hover:bg-slate-800 dark:hover:bg-sky-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60"
             >
-              <Copy className="w-3.5 h-3.5" />
+              <Copy className="w-3.5 h-3.5" aria-hidden="true" />
               Copiar plan
             </button>
             <button
@@ -424,17 +506,22 @@ export const PreTestTab: React.FC<PreTestTabProps> = ({
                   'text/plain;charset=utf-8'
                 )
               }
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[10.5px] font-semibold bg-sky-600 hover:bg-sky-700 text-white"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[10.5px] font-semibold bg-sky-600 hover:bg-sky-700 text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60"
             >
-              <Download className="w-3.5 h-3.5" />
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
               Descargar .txt
             </button>
           </div>
         </div>
-        <pre className="max-h-56 overflow-y-auto rv-scroll rounded-lg bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 p-2 text-[9.5px] leading-relaxed font-mono text-slate-700 dark:text-slate-200 whitespace-pre-wrap">
+        <pre
+          tabIndex={0}
+          role="region"
+          aria-label="Plan de medición en texto plano"
+          className="max-h-56 overflow-y-auto rv-scroll rounded-lg bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 p-2 text-[9.5px] leading-relaxed font-mono text-slate-700 dark:text-slate-200 whitespace-pre-wrap break-words focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60"
+        >
           {planText}
         </pre>
       </div>
-    </div>
+    </section>
   );
 };

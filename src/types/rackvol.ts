@@ -10,6 +10,7 @@ export type LayoutMode =
   | 'staggered'
   | 'diagonal'
   | 'islands'
+  | 'central-aisle'
   | 'compact';
 
 export type AgentCategory = 'inert' | 'halocarbon';

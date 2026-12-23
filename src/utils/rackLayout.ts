@@ -909,7 +909,7 @@ function tryArrangeSpine(
 
     const rowSets: RackItem[][] = [[], []];
     const rowRotations = [180, 0]; // fila superior muestra frente al norte; inferior al sur
-    const rowLeftX: number[] = [margin, margin];
+    const leftXByRack = new Map<RackItem, number>();
 
     for (let sub = 0; sub < 2; sub++) {
       let cursorX = margin;
@@ -917,10 +917,8 @@ function tryArrangeSpine(
         const rack = queue[k];
         if (cursorX + rack.width > W - margin + 1e-5) break;
         rowSets[sub].push(rack);
-        rowLeftX[sub] = rowLeftX[sub] === margin ? cursorX : rowLeftX[sub];
+        leftXByRack.set(rack, roundTo(cursorX, 2));
         cursorX += rack.width + gap;
-        // Guardar la X izquierda real de cada rack en un mapa temporal
-        (rack as RackItem & { __lx?: number }).__lx = roundTo(cursorX - rack.width - gap, 2);
         queue.splice(k, 1);
         if (cursorX > W - margin + 1e-5) break;
       }
@@ -938,7 +936,7 @@ function tryArrangeSpine(
     let pairOk = true;
     for (let sub = 0; sub < 2 && pairOk; sub++) {
       for (const r of rowSets[sub]) {
-        const lx = (r as RackItem & { __lx?: number }).__lx;
+        const lx = leftXByRack.get(r);
         if (lx === undefined) {
           pairOk = false;
           break;
@@ -1222,6 +1220,74 @@ function tryArrangeDiagonal(
 }
 
 /**
+ * Pasillo central: dos líneas de racks enfrentadas frente a frente a lo largo de
+ * un pasillo central despejado. Prueba el pasillo en eje Z (racks a 90°/270°) y,
+ * si no cabe, en eje X (racks a 0°/180°).
+ */
+function tryArrangeCentralAisle(
+  racks: RackItem[],
+  room: RoomConfig,
+  gap: number,
+  aisle: number,
+  margin: number,
+  doorRect: Rect2D | null
+): RackItem[] | null {
+  const place = (alongZ: boolean): RackItem[] | null => {
+    const spanAxis = alongZ ? room.length : room.width;
+    const crossAxis = alongZ ? room.width : room.length;
+    const usableCross = crossAxis - margin * 2;
+    const maxDepth = racks.reduce((m, r) => Math.max(m, r.depth), 0);
+    if (maxDepth * 2 + aisle > usableCross + 1e-5) return null;
+
+    // Centra el bloque (línea + pasillo + línea) en el eje perpendicular al pasillo.
+    const blockStart = (crossAxis - (maxDepth * 2 + aisle)) / 2;
+    const aisleStart = blockStart + maxDepth;
+    const aisleEnd = aisleStart + aisle;
+
+    const cursors = [margin, margin];
+    const placed: RackItem[] = [];
+
+    for (let i = 0; i < racks.length; i++) {
+      const r = racks[i];
+      const sides = [i % 2, 1 - (i % 2)];
+      let done = false;
+
+      for (const side of sides) {
+        let cursor = cursors[side];
+        // Pequeños avances para esquivar el vano de la puerta u otro obstáculo.
+        for (let step = 0; step < 60 && !done; step++) {
+          if (cursor + r.width > spanAxis - margin + 1e-5) break;
+          const centerSpan = cursor + r.width / 2;
+          const crossCenter =
+            side === 0 ? aisleStart - r.depth / 2 : aisleEnd + r.depth / 2;
+          const rotation = alongZ ? (side === 0 ? 90 : 270) : side === 0 ? 0 : 180;
+          const cand: RackItem = alongZ
+            ? { ...r, x: roundTo(crossCenter, 2), z: roundTo(centerSpan, 2), rotation }
+            : { ...r, x: roundTo(centerSpan, 2), z: roundTo(crossCenter, 2), rotation };
+          if (
+            isRectInsideRoom(cand, room, WALL_MARGIN) &&
+            !hasAnyCollision(cand, placed, MIN_RACK_GAP, doorRect)
+          ) {
+            placed.push(cand);
+            cursors[side] = cursor + r.width + gap;
+            done = true;
+          } else {
+            cursor += 0.1;
+          }
+        }
+        if (done) break;
+      }
+
+      if (!done) return null;
+    }
+
+    return placed;
+  };
+
+  return place(true) ?? place(false);
+}
+
+/**
  * Compacta / máxima densidad: malla uniforme apretada (separación mínima) con
  * orientación 0° o 90°; elige la variante que ocupe menos fondo útil.
  */
@@ -1313,6 +1379,7 @@ export function arrangeRacks(
     staggered: 'en filas escalonadas',
     diagonal: 'en diagonal',
     islands: 'en islas',
+    'central-aisle': 'en pasillo central',
     compact: 'en formato compacto',
   };
 
@@ -1354,6 +1421,8 @@ export function arrangeRacks(
             if (result) break;
           }
         }
+      } else if (mode === 'central-aisle') {
+        result = tryArrangeCentralAisle(racks, room, gap, aisle, margin, doorRect);
       } else if (mode === 'compact') {
         const tightGap = Math.max(MIN_RACK_GAP, roundTo(0.08 * s + MIN_RACK_GAP * (1 - s), 2));
         result = tryArrangeCompact(racks, room, tightGap, margin, doorRect);

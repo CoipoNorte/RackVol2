@@ -52,7 +52,7 @@
 | `src/components/modals/RackEditModal.tsx` | 409 | Edición individual de rack (id, medidas, presets, rotación, X/Z, duplicar, eliminar). |
 | `src/components/modals/InventoryModal.tsx` | ~560 | Modal **Inventario** con pestañas Racks y Mobiliario y equipos: alta de racks heredando el último creado, catálogo de objetos con búsqueda/filtro por categoría, totales de volumen desplazado/protegido, acciones y vaciado. Sustituye a `RackListModal`. |
 | `src/components/modals/ObjectEditModal.tsx` | ~430 | Edición numérica de un `RoomObject`: etiqueta, dimensiones, X/Z, base Y, rotación, modo/volumen, notas, duplicar/eliminar y aviso de altura protegida. |
-| `src/components/modals/LayoutModal.tsx` | 547 | 10 modalidades de ordenamiento (4 clásicas + 6 avanzadas) con mini-planos SVG, controles y botón **Deshacer**. |
+| `src/components/modals/LayoutModal.tsx` | 547 | 11 modalidades de ordenamiento (4 clásicas + 7 avanzadas) con mini-planos SVG, controles y botón **Deshacer**. |
 | `src/components/modals/SummaryModal.tsx` | ~460 | Ficha Fan Test completa con métricas de plenums/HVAC/PRV/advertencias, traspaso FanTestic (guía/JSON/CSV) y exportación masiva (Texto, TSV Excel, JSON, Informe técnico HTML). |
 | `src/components/modals/ProjectsModal.tsx` | ~330 | Gestión de proyectos guardados: crear, abrir, renombrar, duplicar y eliminar (con confirmación). |
 | `src/components/modals/SettingsModal.tsx` | ~1000 | Secciones de Configuración: Apariencia (tema, 10 capas, opacidad), Panel inferior, Posicionamiento, Ayuda (tooltips, pistas, bienvenida), Teclado (grupos activables, captura de teclas con detección de conflictos, restaurar) y Datos (respaldo/importación `.json`). |

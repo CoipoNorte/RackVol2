@@ -102,6 +102,17 @@ const ModeGlyph: React.FC<{ mode: LayoutMode; className?: string }> = ({ mode, c
         <rect x="9.9" y="9" width="4.6" height="3.6" rx=".7" />
       </>
     ),
+    'central-aisle': (
+      <>
+        <rect x="7" y="1.5" width="2" height="13" rx="1" opacity=".28" />
+        <rect x="2" y="2" width="3.4" height="2.8" rx=".5" />
+        <rect x="2" y="6.6" width="3.4" height="2.8" rx=".5" />
+        <rect x="2" y="11.2" width="3.4" height="2.8" rx=".5" />
+        <rect x="10.6" y="2" width="3.4" height="2.8" rx=".5" />
+        <rect x="10.6" y="6.6" width="3.4" height="2.8" rx=".5" />
+        <rect x="10.6" y="11.2" width="3.4" height="2.8" rx=".5" />
+      </>
+    ),
     compact: (
       <>
         <rect x="2" y="2.4" width="3.3" height="2" rx=".4" />
@@ -167,6 +178,14 @@ const ADVANCED_MODES: ModeDef[] = [
     badge: 'Módulos',
     icon: <ModeGlyph mode="islands" className="text-orange-600 dark:text-orange-400" />,
     accent: 'hover:border-orange-400 hover:bg-orange-50/50 dark:hover:bg-orange-950/30',
+  },
+  {
+    id: 'central-aisle',
+    title: 'Pasillo central',
+    desc: 'Dos líneas de racks enfrentadas frente a frente con un pasillo central despejado, en eje Z o X según el espacio disponible.',
+    badge: 'Pasillo despejado',
+    icon: <ModeGlyph mode="central-aisle" className="text-indigo-600 dark:text-indigo-400" />,
+    accent: 'hover:border-indigo-400 hover:bg-indigo-50/50 dark:hover:bg-indigo-950/30',
   },
   {
     id: 'compact',
@@ -284,6 +303,15 @@ const LayoutPreview: React.FC<{ mode: LayoutMode; angle: number }> = ({ mode, an
         </>
       );
       break;
+    case 'central-aisle':
+      content = (
+        <>
+          {[0, 1, 2].map((r) => rack(8, 4 + r * 15, 15, 11, `l${r}`))}
+          {[0, 1, 2].map((r) => rack(67, 4 + r * 15, 15, 11, `r${r}`))}
+          <rect x="42" y="4" width="6" height="46" rx="3" fill="currentColor" opacity=".2" />
+        </>
+      );
+      break;
     case 'compact':
       content = (
         <>
@@ -390,7 +418,7 @@ export const LayoutModal: React.FC<LayoutModalProps> = ({
       open={open}
       onClose={onClose}
       title="Ordenamiento Automático"
-      subtitle={`10 modalidades para distribuir los ${rackCount} racks sin colisiones dentro del recinto`}
+      subtitle={`11 modalidades para distribuir los ${rackCount} racks sin colisiones dentro del recinto`}
       icon={<LayoutGrid className="w-4.5 h-4.5 text-violet-600" />}
       accentClass="bg-gradient-to-r from-violet-600 via-blue-600 to-teal-500"
       maxWidthClass="max-w-3xl"

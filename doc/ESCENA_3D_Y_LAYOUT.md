@@ -59,7 +59,7 @@ Generación 100 % procedural sin assets externos (esencial para `vite-plugin-sin
 
 ---
 
-## 3. Motor de colisiones y 10 modalidades de ordenamiento (`src/utils/rackLayout.ts`)
+## 3. Motor de colisiones y 11 modalidades de ordenamiento (`src/utils/rackLayout.ts`)
 
 - **Detección exacta:** Teorema del Eje Separador (**SAT**) en 2D para rectángulos orientados (`doRectsCollide`), con márgenes `WALL_MARGIN = 0.08 m`, `MIN_RACK_GAP = 0.04 m` y `DOOR_WALL_PADDING = 0.2 m`.
 - **Degradación elegante en `arrangeRacks()`:**
@@ -79,6 +79,7 @@ Generación 100 % procedural sin assets externos (esencial para `vite-plugin-sin
 | `staggered` | `tryArrangeStaggered` | Parte de `tryArrangeRows` y desplaza filas impares `±min(pitch*0.5, 0.42)`. |
 | `diagonal` | `tryArrangeDiagonal` | Malla inclinada `diagonalAngleDeg` (`±30°/±45°`), prueba columnas óptimas y 9 desplazamientos de centrado. |
 | `islands` | `tryArrangeIslands` | Clústeres de `islandSize` racks (4–9, con fallback automático `[4,5,6,8,9]`) con pasillos perimetrales. |
+| `central-aisle` | `tryArrangeCentralAisle` | Dos líneas enfrentadas frente a un pasillo central despejado (reparto alterno por lado); prueba pasillo en eje Z (`90°`/`270°`) y luego en eje X (`0°`/`180°`). |
 | `compact` | `tryArrangeCompact` | Compara grilla apretada a `0°` vs `90°` y elige la de menor profundidad ocupada. |
 
 ### 3.1 Edición 3D de objetos (`objectGeometry.ts`)

@@ -60,6 +60,7 @@ export const TemplateGallery: React.FC<TemplateGalleryProps> = ({
           >
             <div className="flex items-start gap-2">
               <span
+                aria-hidden="true"
                 className={cn(
                   'shrink-0 inline-flex items-center justify-center rounded-lg text-white bg-gradient-to-br shadow-sm',
                   TEMPLATE_TONES[template.id],
@@ -78,7 +79,7 @@ export const TemplateGallery: React.FC<TemplateGalleryProps> = ({
                   >
                     {template.name}
                   </span>
-                  <span className="shrink-0 text-[9px] font-bold uppercase tracking-wide text-sky-600 dark:text-sky-400 opacity-0 group-hover:opacity-100 transition-opacity">
+                  <span className="shrink-0 text-[9px] font-bold uppercase tracking-wide text-sky-600 dark:text-sky-400 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 max-sm:opacity-100 transition-opacity">
                     Usar
                   </span>
                 </div>

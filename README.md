@@ -29,7 +29,7 @@ Aplicación web 3D interactiva (construida con **Three.js**, **React**, **TypeSc
 - **Gestión de racks sin colisiones:**
   - Alta con preset o medidas heredadas, edición individual, duplicado, borrado y arrastre con deslizamiento.
   - Rotación libre o en pasos de `90°`.
-  - **10 modalidades de ordenamiento automático:** filas, columnas, cuadrícula, aleatorio, perimetral, espina dorsal, escalonada, diagonal, islas y compacta, con validación SAT de colisiones y despeje de puerta.
+  - **11 modalidades de ordenamiento automático:** filas, columnas, cuadrícula, aleatorio, perimetral, espina dorsal, escalonada, diagonal, islas, pasillo central y compacta, con validación SAT de colisiones y despeje de puerta.
 - **Fan Test y dominio de agentes limpios:**
   - Lecturas Q-P manuales o DEMO diferenciadas, ajuste log-log, `EqLA₁₀`, `EqLA₁₂₅`, `EfLA₄`, exponente `n`, `R²` y matriz QA automática.
   - Protocolos **NFPA 2001** e **ISO 14520**.

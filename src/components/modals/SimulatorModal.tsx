@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   BookOpen,
   ClipboardList,
@@ -28,6 +28,14 @@ import { PreTestTab } from '../simulator/PreTestTab';
 import { ReadingsTab } from '../simulator/ReadingsTab';
 
 export type SimulatorTab = 'fantest' | 'readings' | 'pretest' | 'agents' | 'learn';
+
+const SIMULATOR_TABS = [
+  { id: 'fantest' as const, label: 'Aire y PRV', mobileLabel: 'Aire', icon: Gauge },
+  { id: 'readings' as const, label: 'Ensayo Q-P', mobileLabel: 'Ensayo', icon: SlidersHorizontal },
+  { id: 'pretest' as const, label: 'Pre-ensayo', mobileLabel: 'Pre', icon: ClipboardList },
+  { id: 'agents' as const, label: 'Agentes', mobileLabel: 'Agentes', icon: FlaskConical },
+  { id: 'learn' as const, label: 'Aprender', mobileLabel: 'Aprender', icon: BookOpen },
+];
 
 interface SimulatorModalProps {
   open: boolean;
@@ -68,6 +76,7 @@ export const SimulatorModal: React.FC<SimulatorModalProps> = ({
 }) => {
   const [tab, setTab] = useState<SimulatorTab>(initialTab);
   const [prevOpen, setPrevOpen] = useState(open);
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   if (open !== prevOpen) {
     setPrevOpen(open);
@@ -77,6 +86,21 @@ export const SimulatorModal: React.FC<SimulatorModalProps> = ({
   const air = computeAirProperties(environment);
   const ftRes = computeFanTestResults(room, metrics, environment, fanTest, gasAgent);
   const testAnalysis = analyzeFanTestReadings(fanTest);
+
+  const handleTabKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight' && event.key !== 'Home' && event.key !== 'End') {
+      return;
+    }
+    event.preventDefault();
+    const count = SIMULATOR_TABS.length;
+    let nextIndex = index;
+    if (event.key === 'ArrowLeft') nextIndex = (index - 1 + count) % count;
+    else if (event.key === 'ArrowRight') nextIndex = (index + 1) % count;
+    else if (event.key === 'Home') nextIndex = 0;
+    else nextIndex = count - 1;
+    setTab(SIMULATOR_TABS[nextIndex].id);
+    tabRefs.current[nextIndex]?.focus();
+  };
 
   const handleLoadScenario = (scenario: TrainingScenario) => {
     onLoadScenario(scenario);
@@ -138,35 +162,53 @@ export const SimulatorModal: React.FC<SimulatorModalProps> = ({
       }
     >
       <div className="space-y-3">
-        {/* Navegación por pestañas */}
-        <div className="grid grid-cols-5 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80">
-          {[
-            { id: 'fantest' as const, label: 'Aire y PRV', mobileLabel: 'Aire', icon: Gauge },
-            { id: 'readings' as const, label: 'Ensayo Q-P', mobileLabel: 'Ensayo', icon: SlidersHorizontal },
-            { id: 'pretest' as const, label: 'Pre-ensayo', mobileLabel: 'Pre', icon: ClipboardList },
-            { id: 'agents' as const, label: 'Agentes', mobileLabel: 'Agentes', icon: FlaskConical },
-            { id: 'learn' as const, label: 'Aprender', mobileLabel: 'Aprender', icon: BookOpen },
-          ].map((t) => {
+        {/* Navegación por pestañas (teclado: flechas, Inicio/Fin) */}
+        <div
+          role="tablist"
+          aria-label="Secciones del simulador"
+          className="grid grid-cols-5 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80"
+        >
+          {SIMULATOR_TABS.map((t, index) => {
             const Icon = t.icon;
+            const selected = tab === t.id;
             return (
               <button
                 key={t.id}
+                ref={(el) => {
+                  tabRefs.current[index] = el;
+                }}
+                id={`sim-tab-${t.id}`}
                 type="button"
+                role="tab"
+                aria-selected={selected}
+                aria-controls={`sim-tabpanel-${t.id}`}
+                aria-label={t.label}
+                tabIndex={selected ? 0 : -1}
                 onClick={() => setTab(t.id)}
+                onKeyDown={(event) => handleTabKeyDown(event, index)}
                 className={cn(
-                  'inline-flex items-center justify-center gap-1 sm:gap-1.5 py-2 px-1 rounded-lg text-[10.5px] sm:text-xs font-semibold transition-all',
-                  tab === t.id
+                  'min-w-0 inline-flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 py-1.5 sm:py-2 px-0.5 sm:px-1 rounded-lg text-[9px] sm:text-xs font-semibold transition-all',
+                  'focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60',
+                  selected
                     ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                 )}
               >
-                <Icon className="w-3.5 h-3.5 shrink-0" />
-                <span className="sm:hidden truncate">{t.mobileLabel}</span>
+                <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span className="sm:hidden max-w-full truncate">{t.mobileLabel}</span>
                 <span className="hidden sm:inline truncate">{t.label}</span>
               </button>
             );
           })}
         </div>
+
+        <div
+          role="tabpanel"
+          id={`sim-tabpanel-${tab}`}
+          aria-labelledby={`sim-tab-${tab}`}
+          tabIndex={-1}
+          className="focus:outline-none"
+        >
 
         {tab === 'fantest' && (
           <FlowAndHoldTab
@@ -224,6 +266,7 @@ export const SimulatorModal: React.FC<SimulatorModalProps> = ({
         )}
 
         {tab === 'learn' && <LearnTab onLoadScenario={handleLoadScenario} />}
+        </div>
       </div>
     </Modal>
   );

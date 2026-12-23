@@ -49,8 +49,11 @@
 - [x] Integración en informe HTML (`technicalReport.ts`, sección 6) y en handoff FanTestic `rackvol-fantestic-handoff/3` (`preTest` en JSON, filas «Pre-ensayo (screening)» y plan de medición en la guía), sin fabricar `.fxml`.
 - [x] Pruebas puras de Entrega 5 en `tests/logic.test.ts` (escenarios, banda, checklist, plan, informe y handoff) y documentación actualizada.
 
-### Entrega 6 — Pulido final (pendiente)
-- [ ] Responsive/accesibilidad de los nuevos flujos, documentación final y pruebas completas.
+### Entrega 6 — Pulido final (completada)
+- [x] Pestañas del simulador (`SimulatorModal.tsx`) accesibles: `role="tablist"/"tab"/"tabpanel"`, `aria-selected`, `aria-controls`, navegación con flechas/`Inicio`/`Fin` y etiquetas apiladas en móvil para las 5 pestañas.
+- [x] Pestaña **Pre-ensayo** pulida: regiones etiquetadas, viabilidad y checklist con iconos decorativos ocultos, tabla numérica accesible de la curva Q–ΔP (`<details>`) y plan en texto desplazable por teclado; tarjetas y textos largos con `break-words`.
+- [x] Plantillas (`TemplateGallery.tsx`): indicador «Usar» visible en táctil y con foco de teclado, icono decorativo oculto a lectores de pantalla.
+- [x] Prueba pura de cierre en `tests/logic.test.ts`: determinismo/pureza del pre-ensayo, vocabulario de screening sin `PASS/FAIL`, checklist sin duplicados, plan completo y saneado, handoff JSON serializable, informe HTML autocontenido/imprimible y plantillas sin lecturas.
 
 ---
 

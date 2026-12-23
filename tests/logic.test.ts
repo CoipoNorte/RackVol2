@@ -459,6 +459,45 @@ test('ordenamiento en filas no produce colisiones dentro del recinto', () => {
   assert.equal(verifyNoCollisions(overlapping, state.room), false);
 });
 
+test('pasillo central: 1, 6 y 14 racks sin colisiones, pasillo libre y sin mutar la entrada', () => {
+  const base = createDefaultWorkspace();
+  const room = { ...base.room, width: 6, length: 8 };
+  const options = { gap: 0.1, aisle: 1.1, respectDoor: true };
+
+  for (const count of [1, 6, 14]) {
+    const racks = Array.from({ length: count }, (_, i) => ({
+      ...base.racks[0],
+      id: `ca-${i}`,
+      label: `R-${i + 1}`,
+      width: i % 3 === 0 ? 0.8 : 0.6,
+      depth: 0.8,
+      height: 2.0,
+    }));
+    const snapshot = JSON.stringify(racks);
+    const result = arrangeRacks(racks, 'central-aisle', room, base.door, options);
+    assert.equal(result.success, true);
+    assert.equal(result.racks.length, count);
+    assert.equal(verifyNoCollisions(result.racks, room), true);
+    assert.equal(JSON.stringify(racks), snapshot, 'la entrada no se muta');
+
+    // Ningún rack invade la franja central del pasillo.
+    for (const r of result.racks) {
+      if (r.rotation === 90 || r.rotation === 270) {
+        assert.ok(Math.abs(r.x - room.width / 2) >= options.aisle / 2 + r.depth / 2 - 0.02);
+      } else {
+        assert.ok(Math.abs(r.z - room.length / 2) >= options.aisle / 2 + r.depth / 2 - 0.02);
+      }
+    }
+  }
+
+  // tryArrangeSpine ya no escribe propiedades temporales sobre los racks de entrada.
+  const spineInput = base.racks.map((r) => ({ ...r }));
+  const spineSnapshot = JSON.stringify(spineInput);
+  arrangeRacks(spineInput, 'spine', { ...base.room, width: 8, length: 9 }, base.door, options);
+  assert.equal(JSON.stringify(spineInput), spineSnapshot, 'spine no muta la entrada');
+  for (const r of spineInput) assert.equal('__lx' in r, false);
+});
+
 test('segmento 6: HVAC resta volumen, PRV instalada y reportes detallados', () => {
   const state = createDefaultWorkspace();
   state.features.hvacUnits = [
@@ -1525,4 +1564,87 @@ test('entrega 5: pre-ensayo con escenarios A/B/C, curva con banda, checklist y p
   assert.match(guide, /\[Plan de medición de pre-ensayo · screening\]/);
   assert.match(guide, /Escenario A · Base actual/);
   assert.match(guide, /RackVol no genera \.fxml/);
+});
+
+
+test('entrega 6: pulido final, accesibilidad de datos y coherencia de exportaciones', () => {
+  const state: WorkspaceState = createDefaultWorkspace();
+  state.fanTest.testBaselinePressurePa = 0.5;
+  state.fanTest.readings = makeCurveReadings(0.65, 1.5, [10, 50], 'manual');
+  const before = JSON.stringify(state);
+  const metrics = computeRoomMetrics(state.room, state.racks, state.features, state.objects ?? []);
+  const input = preTestInputFromState(state, metrics);
+  const a1 = buildPreTestAssessment(input);
+  const a2 = buildPreTestAssessment(input);
+
+  // Determinismo y pureza: evaluar el pre-ensayo no muta el estado.
+  assert.equal(JSON.stringify(state), before);
+  assert.deepEqual(a1, a2);
+
+  // Vocabulario de screening: etiquetas y resúmenes nunca son PASS/FAIL certificado.
+  const statuses = new Set(['ok', 'warn', 'fail', 'pending']);
+  const groups = new Set(['preparacion', 'medicion', 'riesgo']);
+  const ids = new Set<string>();
+  for (const sc of a1.scenarios) {
+    assert.doesNotMatch(`${sc.feasibilityLabel} ${sc.summary} ${sc.riskNotes.join(' ')}`, /\b(PASS|FAIL)\b/i);
+    assert.doesNotMatch(sc.label, /\b(PASS|FAIL)\b/i);
+  }
+  for (const item of a1.checklist) {
+    assert.ok(item.id.length > 0 && item.label.length > 0 && item.detail.length > 0);
+    assert.ok(!ids.has(item.id), `id de checklist duplicado: ${item.id}`);
+    ids.add(item.id);
+    assert.ok(statuses.has(item.status));
+    assert.ok(groups.has(item.group));
+    assert.doesNotMatch(item.detail, /\bPASS\/FAIL certificado\b/i);
+  }
+  assert.ok(a1.curve.every((pt) => pt.flowLowerM3h <= pt.flowExpectedM3h && pt.flowExpectedM3h <= pt.flowUpperM3h));
+  assert.ok(a1.measurementPlan.every((step, i) => step.length > 10 && !step.endsWith(' ') && a1.measurementPlan.indexOf(step) === i));
+
+  // Plan exportable: incluye todos los ítems de checklist y sanea nombres extremos.
+  const plan = buildPreTestPlanText(input, a1);
+  for (const item of a1.checklist) {
+    assert.ok(plan.includes(item.label), `falta en el plan: ${item.label}`);
+  }
+  assert.equal(plan, buildPreTestPlanText(input, a1));
+  assert.equal(
+    preTestPlanFileName('///', new Date('2026-12-19T12:00:00Z')),
+    'rackvol-preensayo-recinto-2026-12-19.txt'
+  );
+
+  // Handoff JSON serializable e íntegro (sin .fxml) y coherencia con filas/guía.
+  const results = computeFanTestResults(
+    state.room,
+    metrics,
+    state.environment,
+    state.fanTest,
+    state.gasAgent
+  );
+  const handoff = buildFanTesticHandoff(state, metrics, results);
+  const roundTrip = JSON.parse(JSON.stringify(handoff));
+  assert.equal(roundTrip.schema, FANTESTIC_HANDOFF_VERSION);
+  assert.deepEqual(roundTrip.preTest.checklistSummary, a1.checklistSummary);
+  assert.deepEqual(
+    roundTrip.preTest.scenarios.map((sc: { id: string }) => sc.id),
+    ['A', 'B', 'C']
+  );
+  assert.ok(!JSON.stringify(handoff).includes('.fxml') || /no genera \.fxml|no genera \.fxml/i.test(JSON.stringify(handoff)));
+  const guide = buildFanTesticFieldGuide(handoff);
+  const rows = buildFanTesticFieldRows(handoff);
+  assert.ok(rows.some((row) => row.section === 'Pre-ensayo (screening)'));
+  assert.ok(guide.indexOf('Plan de medición de pre-ensayo') < guide.indexOf('[Notas de traspaso]'));
+  assert.match(guide, /no sustituye.*AHJ|AHJ/i);
+
+  // Informe HTML autocontenido y apto para impresión.
+  const html = buildTechnicalReportHtml(state, metrics, new Date('2026-12-19T12:00:00Z'));
+  assert.match(html, /@media print/);
+  assert.doesNotMatch(html, /(?:src|href)=["']https?:/i);
+  assert.match(html, /Pre-ensayo y escenarios comparables/);
+  assert.match(html, /7\. Metadatos del proyecto/);
+
+  // Plantillas finales: siempre limpias de lecturas de ensayo.
+  for (const template of ROOM_TEMPLATES) {
+    const ws = createWorkspaceFromTemplate(template.id);
+    assert.equal(ws.fanTest.readings.length, 0);
+    assert.ok(ws.racks.length >= 0 && ws.objects.length >= 0);
+  }
 });

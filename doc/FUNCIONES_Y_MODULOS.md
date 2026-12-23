@@ -40,7 +40,7 @@ Guía rápida de firmas y responsabilidades exportadas en `src/` para evitar dup
 - Constantes: `WALL_MARGIN = 0.08`, `MIN_RACK_GAP = 0.04`, `DOOR_WALL_PADDING = 0.2`.
 - Geometría y colisión: `normalizeAngle`, `getWallLength`, `clampDoorToRoom`, `getDoorMaxOffset`, `getDoorClearanceRect`, `getRectAABBHalfExtents`, `getRectCorners`, `doRectsCollide` (SAT exacto), `isRectInsideRoom`, `clampRectToRoom`, `hasAnyCollision`, `verifyNoCollisions`.
 - Interacción: `resolveRackDragPosition` (deslizamiento por eje libre + búsqueda binaria corta), `findFreeRackSpot` (múltiples pasadas de márgenes), `findNearestValidPlacement` (búsqueda radial en espiral corta), `fitRacksToRoom` (reacomodo al redimensionar la sala).
-- Ordenamiento: `arrangeRacks(racks, mode, room, door, options): ArrangeResult` — Soporta `'rows' | 'columns' | 'grid' | 'random' | 'perimeter' | 'spine' | 'staggered' | 'diagonal' | 'islands' | 'compact'`.
+- Ordenamiento: `arrangeRacks(racks, mode, room, door, options): ArrangeResult` — Soporta `'rows' | 'columns' | 'grid' | 'random' | 'perimeter' | 'spine' | 'staggered' | 'diagonal' | 'islands' | 'central-aisle' | 'compact'`.
 
 ## `src/db/rackvolDb.ts`
 - `StorageBackend = 'indexeddb' | 'localstorage' | 'memory'`
