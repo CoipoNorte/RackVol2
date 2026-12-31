@@ -50,7 +50,7 @@ interface RoomObject {
   id: string;
   presetId: string;              // id de OBJECT_PRESETS (o 'custom')
   label: string;                 // máx. 40
-  category: 'oficina' | 'computo' | 'electrodomestico' | 'laboratorio' | 'biblioteca' | 'bodega';
+  category: 'oficina' | 'computo' | 'electrodomestico' | 'laboratorio' | 'biblioteca' | 'bodega' | 'mineria';
   width: number; depth: number; height: number; // caja envolvente (m)
   x: number; z: number; rotation: number;       // posición y giro (grados)
   elevation: number;             // altura de la base sobre piso terminado (m)
@@ -60,7 +60,7 @@ interface RoomObject {
   notes?: string;                // máx. 160
 }
 ```
-- Catálogo puro en `src/data/objectCatalog.ts` (`OBJECT_PRESETS`, `OBJECT_CATEGORY_META`, `getObjectPreset`): escritorios, mesas redondas/en L, cómputo, electrodomésticos, laboratorio, biblioteca y bodega de evidencia.
+- Catálogo puro en `src/data/objectCatalog.ts` (`OBJECT_PRESETS`, `OBJECT_CATEGORY_META`, `getObjectPreset`): escritorios, mesas redondas/en L, cómputo, electrodomésticos, laboratorio, biblioteca, bodega de evidencia y minería/instalaciones eléctricas.
 - `src/utils/objectGeometry.ts`: `computeObjectDisplacedVolume()` (`none` → 0, `solid` → caja envolvente, `preset`/`custom` → `volumeM3`), `objectVolumeWithinHeight()` (fracción vertical dentro de la altura protegida respetando `elevation`) y `getObjectFootprintRects()` (huella `box`, dos rectángulos para `l-shape`, envolvente para `cylinder`).
 - Saneamiento (`sanitizeRoomObjects` en `rackvolDb.ts`): dimensiones acotadas a `ROOM_OBJECT_LIMITS` y al recinto, posición dentro de la sala, rotación normalizada, defaults tomados del preset cuando faltan, `solid`/`none` recalculan su volumen y `custom` se acota a `0..1000 m³`. Si un campo válido difiere del preset (p. ej. `volumeMode: 'custom'`), se respeta.
 - Volumen: `computeRoomMetrics(room, racks, features, objects)` expone `objectsVolume` y `protectedObjectsVolume`, que se restan de `netVolume` y `protectedNetVolume`; la ocupación incluye racks + HVAC + objetos. Las métricas de reportes texto/TSV y el informe HTML incluyen inventario y resumen por categoría.

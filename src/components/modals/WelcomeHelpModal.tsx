@@ -65,7 +65,7 @@ export const WelcomeHelpModal: React.FC<WelcomeHelpModalProps> = ({
       <div className="space-y-3">
         <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
           Elige una plantilla de recinto (sala de servidores, oficina, laboratorio, biblioteca, bodega
-          de evidencia o sala vacía) para crear un proyecto nuevo con mobiliario y racks de ejemplo, o
+          de evidencia, sala vacía o salas de práctica de minería chilena) para crear un proyecto nuevo con mobiliario y racks de ejemplo, o
           pulsa «Empezar» para continuar con la sala actual. Las plantillas no fabrican lecturas de
           ensayo. Arrastra racks y objetos sobre el piso sin colisiones, usa 3D/planta y abre la ficha
           para copiar reportes. Los resultados de retención y sobrepresión son estimaciones educativas

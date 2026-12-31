@@ -1398,9 +1398,9 @@ test('entrega 3: colisión SAT con huellas L/círculo, altura, arrastre, giro y 
 });
 
 test('entrega 4: plantillas de recinto coherentes, sin colisiones y sin lecturas fabricadas', () => {
-  assert.equal(ROOM_TEMPLATES.length, 6);
+  assert.equal(ROOM_TEMPLATES.length, 14);
   const ids = ROOM_TEMPLATES.map((t) => t.id);
-  assert.deepEqual(ids, ['server-room', 'office', 'laboratory', 'library', 'evidence', 'empty']);
+  assert.deepEqual(ids.slice(0, 6), ['server-room', 'office', 'laboratory', 'library', 'evidence', 'empty']);
   assert.equal(new Set(ids).size, ids.length);
   assert.equal(getRoomTemplate('office').name, 'Oficina administrativa');
   assert.equal(getRoomTemplate('inexistente' as never).id, 'empty');
@@ -1419,9 +1419,11 @@ test('entrega 4: plantillas de recinto coherentes, sin colisiones y sin lecturas
     assert.ok(ws.room.protectedHeight > 0 && ws.room.protectedHeight <= ws.room.height);
     assert.ok(ws.room.width >= 1.8 && ws.room.length >= 1.8);
     assert.equal(ws.gasAgent, template.gasAgent);
-    assert.deepEqual(ws.features.windows, []);
-    assert.deepEqual(ws.features.leaks, []);
-    assert.deepEqual(ws.features.hvacUnits, []);
+    if (template.group === 'general') {
+      assert.deepEqual(ws.features.windows, []);
+      assert.deepEqual(ws.features.leaks, []);
+      assert.deepEqual(ws.features.hvacUnits, []);
+    }
     assert.deepEqual(ws.features.prvs, []);
     assert.equal(ws.door.fanActive, true);
 
@@ -1482,7 +1484,7 @@ test('entrega 4: plantillas de recinto coherentes, sin colisiones y sin lecturas
     );
     near(metrics.objectsVolume, expectedObjectsVolume, 1e-6);
   }
-  assert.equal(names.size, 6, 'nombres de plantilla únicos');
+  assert.equal(names.size, 14, 'nombres de plantilla únicos');
 
   // Preferencias del usuario respetadas y nombre personalizado aplicado.
   const prefs = createDefaultPreferences();
@@ -1748,4 +1750,62 @@ test('entrega 6: pulido final, accesibilidad de datos y coherencia de exportacio
     assert.equal(ws.fanTest.readings.length, 0);
     assert.ok(ws.racks.length >= 0 && ws.objects.length >= 0);
   }
+});
+
+test('plantillas de minería chilena: supuestos etiquetados, equipos despejados y reto completo', () => {
+  const mining = ROOM_TEMPLATES.filter((t) => t.group === 'mineria-cl');
+  assert.equal(mining.length, 8);
+  for (const template of mining) {
+    const ws = createWorkspaceFromTemplate(template.id);
+    assert.ok(template.practice && template.practice.goal && template.practice.tasks.length >= 3);
+    assert.deepEqual(ws.environment, template.environment);
+    assert.match(template.note, /fictici/i, template.id);
+
+    // Las fugas son supuestos rotulados, nunca mediciones.
+    assert.ok(ws.features.leaks.length > 0, template.id);
+    for (const leak of ws.features.leaks) {
+      assert.match(leak.notes, /^Supuesto de práctica:/);
+      assert.ok(leak.notes.length <= 160 && leak.label.length <= 32, leak.label);
+    }
+
+    // El saneamiento y el ajuste a la puerta no alteran la plantilla.
+    const sanitized = sanitizeWorkspace(JSON.parse(JSON.stringify(ws)) as unknown);
+    assert.deepEqual(sanitized.features, ws.features, template.id);
+    assert.deepEqual(sanitized.environment, ws.environment);
+    assert.deepEqual(sanitized.objects, ws.objects, template.id);
+    assert.equal(sanitized.fanTest.designConcPct, ws.fanTest.designConcPct);
+    assert.deepEqual(adjustOpeningsToDoor(ws.features, ws.room, ws.door), ws.features, template.id);
+
+    // Concentraciones coherentes con el agente.
+    const spec = getGasAgentSpec(ws.gasAgent);
+    assert.equal(ws.fanTest.designConcPct, spec.typicalConcPct, template.id);
+    assert.ok(ws.fanTest.minimumHoldConcPct < ws.fanTest.initialConcPct);
+
+    // Puerta despejada (también de mobiliario) y sin choques con climas ni racks.
+    const doorRect = getDoorClearanceRect(ws.door, ws.room, 0.65);
+    for (const obj of ws.objects) {
+      assert.equal(doRectsCollide(obj, doorRect, 0), false, `${template.id}: ${obj.label} tapa la puerta`);
+      for (const unit of ws.features.hvacUnits.filter((u) => u.mount !== 'ceiling')) {
+        assert.equal(doRectsCollide(obj, unit, 0), false, `${template.id}: ${obj.label} choca con ${unit.label}`);
+      }
+    }
+    for (const unit of ws.features.hvacUnits.filter((u) => u.mount === 'floor')) {
+      assert.equal(doRectsCollide(unit, doorRect, 0), false, `${template.id}: ${unit.label} tapa la puerta`);
+      for (const rack of ws.racks) assert.equal(doRectsCollide(unit, rack, 0), false, template.id);
+    }
+
+    // Todo cabe bajo el cielo útil y la estructura no genera advertencias.
+    const metrics = computeRoomMetrics(ws.room, ws.racks, ws.features, ws.objects);
+    assert.deepEqual(metrics.featureWarnings, [], template.id);
+    for (const obj of ws.objects) {
+      assert.ok(obj.elevation + obj.height <= metrics.usableHeight + 1e-6, `${template.id}: ${obj.label}`);
+    }
+    const results = computeFanTestResults(ws.room, metrics, ws.environment, ws.fanTest, ws.gasAgent);
+    assert.equal(results.dataSource, 'assumed-leak-profile');
+  }
+
+  // Editar un proyecto creado no contamina la plantilla.
+  const first = createWorkspaceFromTemplate('mine-ccm');
+  first.features.leaks[0].areaCm2 = 9999;
+  assert.notEqual(createWorkspaceFromTemplate('mine-ccm').features.leaks[0].areaCm2, 9999);
 });

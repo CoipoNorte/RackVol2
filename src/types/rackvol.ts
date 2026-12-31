@@ -216,7 +216,8 @@ export type ObjectCategory =
   | 'electrodomestico'
   | 'laboratorio'
   | 'biblioteca'
-  | 'bodega';
+  | 'bodega'
+  | 'mineria';
 
 export type ObjectFootprint = 'box' | 'l-shape' | 'cylinder';
 

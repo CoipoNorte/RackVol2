@@ -6,14 +6,20 @@ import {
   createDefaultWorkspace,
   DEFAULT_RACK_TEMPLATE,
   DoorConfig,
+  EnvironmentConfig,
   GasAgent,
+  getGasAgentSpec,
+  LeakProfile,
   RackItem,
   RoomConfig,
+  RoomFeaturesConfig,
   RoomObject,
   WorkspaceState,
 } from '../types/rackvol';
 import { getObjectPreset } from './objectCatalog';
+import { MINING_TEMPLATES } from './miningTemplates';
 import { sanitizeProjectName } from '../utils/projects';
+import { computeRoomFeatureSummary } from '../utils/roomFeatures';
 
 export type RoomTemplateId =
   | 'server-room'
@@ -21,7 +27,29 @@ export type RoomTemplateId =
   | 'laboratory'
   | 'library'
   | 'evidence'
-  | 'empty';
+  | 'empty'
+  | 'mine-ccm'
+  | 'mine-ehouse'
+  | 'mine-control-room'
+  | 'mine-remote-ops'
+  | 'mine-site-datacenter'
+  | 'mine-underground'
+  | 'mine-rectifier'
+  | 'mine-port';
+
+export type RoomTemplateGroup = 'general' | 'mineria-cl';
+
+export const ROOM_TEMPLATE_GROUPS: { id: RoomTemplateGroup; label: string }[] = [
+  { id: 'general', label: 'Recintos generales' },
+  { id: 'mineria-cl', label: 'Minería chilena · práctica (salas ficticias)' },
+];
+
+/** Reto didáctico asociado a una plantilla. */
+export interface RoomTemplatePractice {
+  difficulty: 'Básico' | 'Intermedio' | 'Avanzado';
+  goal: string;
+  tasks: string[];
+}
 
 export interface RoomTemplateRackSeed {
   label: string;
@@ -49,6 +77,7 @@ export interface RoomTemplateObjectSeed {
  */
 export interface RoomTemplate {
   id: RoomTemplateId;
+  group: RoomTemplateGroup;
   name: string;
   subtitle: string;
   description: string;
@@ -59,6 +88,13 @@ export interface RoomTemplate {
   objects: RoomTemplateObjectSeed[];
   /** Advertencia o supuesto de modelado mostrado en la tarjeta. */
   note: string;
+  /** Altitud y clima representativos; si faltan se usan los valores por defecto. */
+  environment?: EnvironmentConfig;
+  /** Estructura del recinto y fugas supuestas por inspeccionar (no son mediciones). */
+  features?: RoomFeaturesConfig;
+  /** Perfil de fuga supuesto con el que arranca el pre-ensayo. */
+  leakProfile?: LeakProfile;
+  practice?: RoomTemplatePractice;
 }
 
 const RACK_LABEL = (n: number) => `R-${String(n).padStart(2, '0')}`;
@@ -66,6 +102,7 @@ const RACK_LABEL = (n: number) => `R-${String(n).padStart(2, '0')}`;
 export const ROOM_TEMPLATES: RoomTemplate[] = [
   {
     id: 'server-room',
+    group: 'general',
     name: 'Sala de servidores',
     subtitle: 'CPD de 6 racks con puesto de trabajo',
     description:
@@ -90,6 +127,7 @@ export const ROOM_TEMPLATES: RoomTemplate[] = [
   },
   {
     id: 'office',
+    group: 'general',
     name: 'Oficina administrativa',
     subtitle: 'Puestos, reunión y apoyo',
     description:
@@ -115,6 +153,7 @@ export const ROOM_TEMPLATES: RoomTemplate[] = [
   },
   {
     id: 'laboratory',
+    group: 'general',
     name: 'Laboratorio de análisis',
     subtitle: 'Mesones, campana y nevera de muestras',
     description:
@@ -137,6 +176,7 @@ export const ROOM_TEMPLATES: RoomTemplate[] = [
   },
   {
     id: 'library',
+    group: 'general',
     name: 'Biblioteca y archivo',
     subtitle: 'Estanterías, lectura y depósito',
     description:
@@ -160,6 +200,7 @@ export const ROOM_TEMPLATES: RoomTemplate[] = [
   },
   {
     id: 'evidence',
+    group: 'general',
     name: 'Bodega de evidencia',
     subtitle: 'Estanterías metálicas y registro',
     description:
@@ -183,6 +224,7 @@ export const ROOM_TEMPLATES: RoomTemplate[] = [
   },
   {
     id: 'empty',
+    group: 'general',
     name: 'Sala vacía',
     subtitle: 'Recinto en blanco de 5 × 5 m',
     description:
@@ -194,10 +236,11 @@ export const ROOM_TEMPLATES: RoomTemplate[] = [
     objects: [],
     note: 'Sin elementos interiores: volumen bruto igual al neto inicial.',
   },
+  ...MINING_TEMPLATES,
 ];
 
 export function getRoomTemplate(id: RoomTemplateId): RoomTemplate {
-  return ROOM_TEMPLATES.find((t) => t.id === id) ?? ROOM_TEMPLATES[ROOM_TEMPLATES.length - 1];
+  return ROOM_TEMPLATES.find((t) => t.id === id) ?? ROOM_TEMPLATES.find((t) => t.id === 'empty')!;
 }
 
 /**
@@ -216,8 +259,10 @@ export function createWorkspaceFromTemplate(
 
   fresh.room = { ...template.room, name: roomName };
   fresh.door = { ...template.door };
-  fresh.features = createDefaultRoomFeatures();
-  fresh.environment = { ...fresh.environment };
+  fresh.features = template.features
+    ? structuredClone(template.features)
+    : createDefaultRoomFeatures();
+  fresh.environment = { ...(template.environment ?? fresh.environment) };
   fresh.gasAgent = template.gasAgent;
 
   const racks: RackItem[] = template.racks.map((seed, idx) => ({
@@ -267,6 +312,19 @@ export function createWorkspaceFromTemplate(
 
   // Ensayo y metadatos siempre limpios: una plantilla no fabrica lecturas ni datos de campo.
   fresh.fanTest = createDefaultFanTest();
+  if (template.leakProfile) fresh.fanTest.leakProfile = template.leakProfile;
+  const lowerFraction = computeRoomFeatureSummary(fresh.room, fresh.features).leakLowerFraction;
+  if (lowerFraction !== null) {
+    fresh.fanTest.lowerLeakageFraction = Math.round(lowerFraction * 100) / 100;
+  }
+  // Otro agente implica otras concentraciones: mismo criterio que al cambiarlo en la app.
+  if (template.gasAgent !== 'IG-541') {
+    const spec = getGasAgentSpec(template.gasAgent);
+    fresh.fanTest.designConcPct = spec.typicalConcPct;
+    fresh.fanTest.initialConcPct = spec.typicalConcPct;
+    fresh.fanTest.minimumHoldConcPct = Math.round(spec.typicalConcPct * 85) / 100;
+    fresh.fanTest.dischargeTimeSec = spec.defaultDischargeSec;
+  }
   fresh.project = createDefaultProjectMetadata();
   if (options?.preferences) {
     fresh.preferences = { ...options.preferences };

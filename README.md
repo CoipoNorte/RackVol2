@@ -22,8 +22,9 @@ Aplicación web 3D interactiva (construida con **Three.js**, **React**, **TypeSc
   - Mobiliario y equipos del recinto renderizados en 3D con etiquetas, elevación, capa visible propia, selección con marco, arrastre con snap/guías/HUD y colisión exacta (SAT, huellas L/círculo y solapamiento vertical).
   - Tema claro/oscuro y capas configurables (cotas, grilla, boquillas, cielo/piso falso, ventanas, fugas, HVAC, PRV y mobiliario).
 - **Plantillas de recinto listas:** en **Proyectos** o en la tarjeta de bienvenida elige **Sala de servidores**, **Oficina administrativa**, **Laboratorio de análisis**, **Biblioteca y archivo**, **Bodega de evidencia** o **Sala vacía**. Cada plantilla crea un proyecto nuevo con recinto, puerta, racks y mobiliario de ejemplo, sin lecturas de ensayo ni datos de campo fabricados.
+- **Práctica de minería chilena:** ocho salas ficticias (concentradora, E-House, sala de control, centro integrado de operaciones, sala de datos en faena, interior mina, rectificadores SX-EW y puerto) con altitud y clima representativos, fugas supuestas por inspeccionar y un reto por sala. Guía en [`doc/PRACTICA_MINERIA_CHILE.md`](./doc/PRACTICA_MINERIA_CHILE.md).
 - **Inventario de racks y mobiliario/equipos:**
-  - Modal **Inventario** con pestañas **Racks** y **Mobiliario y equipos**: catálogo de más de 50 presets (oficina, cómputo, electrodomésticos, laboratorio, biblioteca y bodega) con búsqueda y filtro por categoría.
+  - Modal **Inventario** con pestañas **Racks** y **Mobiliario y equipos**: catálogo de más de 50 presets (oficina, cómputo, electrodomésticos, laboratorio, biblioteca, bodega y minería) con búsqueda y filtro por categoría.
   - Edición numérica de dimensiones, posición, rotación, elevación, modo/volumen y notas; duplicar, eliminar y vaciar por pestaña.
   - El volumen desplazado del mobiliario se resta del volumen neto y del neto protegido (respetando la altura de la base); los objetos se reajustan al cambiar el tamaño del recinto.
 - **Gestión de racks sin colisiones:**

@@ -50,6 +50,22 @@ function isShelfLike(obj: RoomObject): boolean {
   );
 }
 
+/** Gabinetes eléctricos autosoportados: frente con puertas, manillas y pilotos. */
+const CABINET_PRESETS = new Set([
+  'celda-media-tension',
+  'ccm-3-columnas',
+  'variador-frecuencia',
+  'tablero-distribucion',
+  'tablero-plc',
+  'transformador-seco',
+  'rectificador-industrial',
+  'ups-industrial',
+  'panel-incendio',
+]);
+
+/** Cilindros macizos (no mesas redondas). */
+const SOLID_CYLINDER_PRESETS = new Set(['cilindro-agente', 'extintor-co2', 'bidon-industrial']);
+
 /**
  * Construye la representación 3D procedural de un objeto del recinto.
  * El grupo se posiciona en el origen local (base en y = 0); la escena lo ubica
@@ -68,7 +84,7 @@ export function buildObjectVisual(obj: RoomObject, isDark: boolean): ObjectVisua
   const categoryMeta = OBJECT_CATEGORY_META[obj.category];
   const color = preset?.color ?? categoryMeta?.color ?? '#94a3b8';
   const isComputo = obj.category === 'computo';
-  const isUtility = obj.category === 'laboratorio' || obj.category === 'bodega' || isComputo;
+  const isUtility = obj.category === 'laboratorio' || obj.category === 'bodega' || obj.category === 'mineria' || isComputo;
   const ghosted = obj.volumeMode === 'none';
 
   const baseMat = new THREE.MeshStandardMaterial({
@@ -154,7 +170,27 @@ export function buildObjectVisual(obj: RoomObject, isDark: boolean): ObjectVisua
     group.add(loop);
   }
 
-  if (obj.footprint === 'cylinder') {
+  if (obj.footprint === 'cylinder' && SOLID_CYLINDER_PRESETS.has(obj.presetId)) {
+    const radius = Math.max(0.02, Math.min(w, d) / 2);
+    const hasValve = obj.presetId !== 'bidon-industrial';
+    const bodyH = hasValve ? h * 0.88 : h;
+    const bodyGeo = new THREE.CylinderGeometry(radius, radius, bodyH, 24);
+    geos.push(bodyGeo);
+    const body = new THREE.Mesh(bodyGeo, baseMat);
+    body.position.y = bodyH / 2;
+    body.castShadow = true;
+    body.receiveShadow = true;
+    body.userData.objectId = obj.id;
+    group.add(body);
+    if (hasValve) {
+      const valveGeo = new THREE.CylinderGeometry(radius * 0.25, radius * 0.45, h - bodyH, 16);
+      geos.push(valveGeo);
+      const valve = new THREE.Mesh(valveGeo, accentMat);
+      valve.position.y = bodyH + (h - bodyH) / 2;
+      valve.userData.objectId = obj.id;
+      group.add(valve);
+    }
+  } else if (obj.footprint === 'cylinder') {
     // Mesa redonda: tablero, pedestal y base.
     const radius = Math.max(0.04, Math.min(w, d) / 2);
     const topT = Math.min(0.06, h * 0.2);
@@ -236,11 +272,59 @@ export function buildObjectVisual(obj: RoomObject, isDark: boolean): ObjectVisua
         addBox(w * 0.82, supportH * 0.35, panelD, 0, supportH * 0.62, -d / 2 + panelD, accentMat, false);
       }
     }
+  } else if (obj.presetId === 'consola-operacion') {
+    // Consola: cuerpo bajo y línea de monitores al fondo, con pantallas hacia el operador (+Z).
+    const deskH = h * 0.68;
+    addBox(w, 0.05, d, 0, deskH - 0.025, 0, baseMat);
+    addBox(w * 0.94, deskH - 0.05, d * 0.55, 0, (deskH - 0.05) / 2, -d * 0.18, accentMat);
+    const screenMat = new THREE.MeshStandardMaterial({
+      color: '#0f172a',
+      emissive: '#0ea5e9',
+      emissiveIntensity: 0.22,
+      roughness: 0.3,
+    });
+    mats.push(screenMat);
+    for (const i of [-1, 0, 1]) {
+      addBox(w * 0.29, h - deskH, 0.04, i * w * 0.32, deskH + (h - deskH) / 2, -d * 0.25, screenMat);
+    }
   } else {
     // Volumen principal para el resto de objetos.
     addBox(w, h, d, 0, h / 2, 0, baseMat);
 
-    if (isShelfLike(obj)) {
+    if (CABINET_PRESETS.has(obj.presetId)) {
+      const frontZ = d / 2 + 0.006;
+      const doors = Math.max(1, Math.round(w / 0.6));
+      const doorW = w / doors;
+      const pilotMat = new THREE.MeshStandardMaterial({
+        color: '#22c55e',
+        emissive: '#22c55e',
+        emissiveIntensity: 0.5,
+      });
+      mats.push(pilotMat);
+      for (let i = 0; i < doors; i++) {
+        const cx = -w / 2 + doorW * (i + 0.5);
+        if (i > 0) addBox(0.012, h * 0.94, 0.012, cx - doorW / 2, h / 2, frontZ, accentMat, false);
+        addBox(0.02, h * 0.1, 0.025, cx + doorW * 0.34, h * 0.5, frontZ, accentMat, false);
+        addBox(0.03, 0.03, 0.014, cx, h * 0.84, frontZ, pilotMat, false);
+      }
+    } else if (obj.presetId === 'videowall') {
+      const screenMat = new THREE.MeshStandardMaterial({
+        color: '#0f172a',
+        emissive: '#0284c7',
+        emissiveIntensity: 0.28,
+        roughness: 0.3,
+      });
+      mats.push(screenMat);
+      for (let c = 0; c < 4; c++) {
+        for (let r = 0; r < 2; r++) {
+          addBox(w * 0.24, h * 0.47, 0.012, w * (c - 1.5) * 0.248, h * (0.255 + r * 0.49), d / 2 + 0.007, screenMat, false);
+        }
+      }
+    } else if (obj.presetId === 'banco-baterias') {
+      for (const level of [0.2, 0.52, 0.84]) {
+        addBox(w * 0.94, h * 0.2, 0.014, 0, h * level, d / 2 + 0.007, accentMat);
+      }
+    } else if (isShelfLike(obj)) {
       // Líneas de entrepaños y frente diferenciado.
       const shelfCount = Math.max(2, Math.min(6, Math.floor(h / 0.38)));
       const frontZ = d / 2 + 0.006;
