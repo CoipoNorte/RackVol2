@@ -1535,6 +1535,7 @@ export function App() {
         onChangeFanTest={handleChangeFanTest}
         onChangeAgent={handleChangeAgent}
         onLoadScenario={handleLoadScenario}
+        onOpenTemplate={(templateId) => void handleCreateProjectFromTemplate(templateId)}
         onSetAirflowMode={(m) => {
           if (m !== 'idle') setGasStatus(IDLE_GAS);
           setPressureLab((cur) => ({ ...cur, active: false }));

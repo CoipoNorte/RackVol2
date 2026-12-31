@@ -25,6 +25,7 @@ Aplicación web 3D interactiva (construida con **Three.js**, **React**, **TypeSc
 - **Laboratorio de presiones:** botón **Presiones**. Mueve el ventilador de 0 a 60 Pa, sella o abre cada fuga, mira por dónde pasa el aire en planta y en 3D, y predice el resultado antes de probarlo. Sellar ahí no modifica el proyecto.
 - **Después de la descarga:** en **Presiones → Descarga**, reproduce cómo sale el gas y entra el aire, con el plano neutro y la presión según la altura. Mueve cada fuga de altura para ver cuánto cambia la retención.
 - **Ensayo guiado:** en **Aprender → Ensayo guiado**, ensaya tu sala paso a paso y descubre la falla escondida: damper abierto, viento, puerta mal cerrada, clima encendido, manguera, anillo o ninguna.
+- **Retos mineros:** en **Aprender → Retos mineros**, 24 ejercicios sobre las ocho salas, con corrección inmediata y avance guardado.
 - **Práctica de minería chilena:** ocho salas ficticias (concentradora, E-House, sala de control, centro integrado de operaciones, sala de datos en faena, interior mina, rectificadores SX-EW y puerto) con altitud y clima representativos, fugas supuestas por inspeccionar y un reto por sala. Guía en [`doc/PRACTICA_MINERIA_CHILE.md`](./doc/PRACTICA_MINERIA_CHILE.md).
 - **Inventario de racks y mobiliario/equipos:**
   - Modal **Inventario** con pestañas **Racks** y **Mobiliario y equipos**: catálogo de más de 50 presets (oficina, cómputo, electrodomésticos, laboratorio, biblioteca, bodega y minería) con búsqueda y filtro por categoría.

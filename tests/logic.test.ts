@@ -70,6 +70,15 @@ import {
   guidedPlan,
   parseGuidedProgress,
 } from '../src/utils/guidedTest';
+import {
+  CHALLENGE_ROOMS,
+  checkNumber,
+  countSolved,
+  EXERCISES_PER_ROOM,
+  getChallenge,
+  parseAnswer,
+  parseChallengeProgress,
+} from '../src/utils/miningChallenges';
 import { computeNeutralPlane } from '../src/utils/ventingModel';
 import {
   buildDischargeInput,
@@ -2213,4 +2222,66 @@ test('puerta: se ajusta entre piso y cielo falso sin perder el alto configurado'
       }
     }
   }
+});
+
+test('retos mineros: respuestas alcanzables, pistas útiles y avance saneado', () => {
+  const mining = ROOM_TEMPLATES.filter((t) => t.group === 'mineria-cl').map((t) => t.id);
+  assert.deepEqual([...CHALLENGE_ROOMS].sort(), [...mining].sort());
+  const ids = new Set<string>();
+  for (const room of CHALLENGE_ROOMS) {
+    const { exercises } = getChallenge(room)!;
+    assert.equal(exercises.length, EXERCISES_PER_ROOM, room);
+    for (const e of exercises) {
+      assert.ok(e.id.startsWith(`${room}:`) && !ids.has(e.id), e.id);
+      ids.add(e.id);
+      assert.doesNotMatch(JSON.stringify(e), /NaN|undefined|Infinity|null/, e.id);
+      if (e.kind === 'number') {
+        assert.ok(e.answer > 0 && e.tolerance > 0, e.id);
+        // Lo que se lee en pantalla, ya redondeado, debe darse por bueno.
+        assert.equal(checkNumber(e, Number(e.answer.toFixed(e.decimals))).correct, true, e.id);
+        assert.equal(checkNumber(e, e.answer * 1.2).correct, false, e.id);
+        assert.equal(checkNumber(e, 0).correct, false, e.id);
+        for (const trap of e.traps) {
+          const verdict = checkNumber(e, trap.value);
+          assert.ok(!verdict.correct && verdict.hint === trap.hint, `${e.id}: ${trap.hint}`);
+        }
+      } else {
+        assert.equal(new Set(e.options.map((o) => o.text)).size, e.options.length, e.id);
+        assert.ok(e.options.every((o, i) => i === e.correctIndex || o.whyNot), e.id);
+      }
+    }
+  }
+  assert.equal(getChallenge('office'), null);
+
+  // El reto de sellado debe tener un ganador claro según la simulación.
+  for (const room of ['mine-ccm', 'mine-rectifier'] as const) {
+    const ws = createWorkspaceFromTemplate(room);
+    const metrics = computeRoomMetrics(ws.room, ws.racks, ws.features, ws.objects);
+    const ftRes = computeFanTestResults(metrics, ws.environment, ws.fanTest, ws.gasAgent);
+    const holds = ws.features.leaks.map(
+      (l) =>
+        simulateDischarge(buildDischargeInput({ ...ws, metrics, ftRes, sealedIds: [l.id] }), 'interface').holdMin ??
+        Infinity
+    );
+    const [first, second] = [...holds].sort((a, b) => b - a);
+    const seal = getChallenge(room)!.exercises.find((e) => e.id === `${room}:seal`)!;
+    assert.ok(first > second * 1.05, room);
+    assert.ok(seal.kind === 'choice' && holds[seal.correctIndex] === first, room);
+  }
+
+  assert.equal(parseAnswer(' 58,49 '), 58.49);
+  assert.equal(parseAnswer('.5'), 0.5);
+  for (const bad of ['', 'abc', '1.2.3', '1e3', ',']) assert.equal(parseAnswer(bad), null, bad);
+
+  const progress = parseChallengeProgress(
+    '{"mine-port:flow":"first","mine-port:wind":"seen","mine-port:density":"x","mine-ccm:seal":"tried","otra:cosa":"first"}'
+  );
+  assert.deepEqual(progress, {
+    'mine-port:flow': 'first',
+    'mine-port:wind': 'seen',
+    'mine-ccm:seal': 'tried',
+  });
+  assert.equal(countSolved(progress, 'mine-ccm'), 0);
+  assert.equal(countSolved(progress, 'mine-port'), 1);
+  for (const bad of [null, '[]', '{mal', '3']) assert.deepEqual(parseChallengeProgress(bad), {});
 });

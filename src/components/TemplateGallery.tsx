@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Archive,
   BatteryCharging,
@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { ROOM_TEMPLATE_GROUPS, ROOM_TEMPLATES, RoomTemplateId } from '../data/roomTemplates';
 import { cn } from '../utils/cn';
+import { countSolved, EXERCISES_PER_ROOM, loadChallengeProgress } from '../utils/miningChallenges';
 
 interface TemplateGalleryProps {
   onApply: (templateId: RoomTemplateId) => void;
@@ -63,6 +64,7 @@ export const TemplateGallery: React.FC<TemplateGalleryProps> = ({
   onApply,
   compact = false,
 }) => {
+  const [progress] = useState(loadChallengeProgress);
   return (
     <div className="space-y-2.5">
       {ROOM_TEMPLATE_GROUPS.map((group) => (
@@ -144,6 +146,11 @@ export const TemplateGallery: React.FC<TemplateGalleryProps> = ({
                         {template.practice && (
                           <span className="px-1.5 py-0.5 rounded-full text-[9px] font-semibold bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300">
                             {template.practice.difficulty}
+                          </span>
+                        )}
+                        {template.practice && countSolved(progress, template.id) > 0 && (
+                          <span className="px-1.5 py-0.5 rounded-full text-[9px] font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300">
+                            Reto {countSolved(progress, template.id)}/{EXERCISES_PER_ROOM}
                           </span>
                         )}
                       </div>

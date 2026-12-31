@@ -39,6 +39,8 @@
 | `src/data/miningTemplates.ts` | ~440 | Ocho salas ficticias de práctica de minería chilena: `environment`, `features` (fugas rotuladas «Supuesto de práctica:»), `leakProfile` y `practice` (reto, dificultad y tareas). |
 | `src/utils/pressureLab.ts` | ~310 | Laboratorio de presiones (puro): reparte `Q = k·ΔPⁿ` entre fugas inventariadas y difusa, sellado, retención, magnitudes cotidianas y predicciones. |
 | `src/components/simulator/PressureLabTab.tsx` | ~560 | Pestaña **Presiones**: control de ΔP, sellado por fuga, planta con flechas, curva Q–ΔP y preguntas de predicción. |
+| `src/utils/miningChallenges.ts` | ~600 | Retos mineros (puro): 24 ejercicios calculados desde las plantillas, corrección con pistas y avance. |
+| `src/components/simulator/ChallengesTab.tsx` | ~320 | **Aprender → Retos mineros**: lista de salas, ejercicios y avance. |
 | `src/utils/guidedTest.ts` | ~330 | Ensayo guiado (puro): sesión por semilla, siete situaciones, lecturas simuladas, revisiones y avance. |
 | `src/components/simulator/GuidedTestTab.tsx` | ~400 | **Aprender → Ensayo guiado**: línea base, lecturas, revisión, diagnóstico y comparación al corregir. La sesión vive en `SimulatorModal`. |
 | `src/utils/dischargeSim.ts` | ~390 | «Después de la descarga» (puro): equilibrio gas/aire fuga por fuga según altura, modos por capas y mezcla, línea de tiempo y predicciones. |

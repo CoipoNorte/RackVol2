@@ -27,6 +27,12 @@ Ocho recintos **ficticios** para entrenar la preparación de un ensayo de integr
 6. **Simula:** genera lecturas DEMO y observa la curva Q–ΔP. Bórralas antes de ingresar datos reales.
 7. **Concluye:** anota qué falta confirmar en terreno y qué recomendarías corregir.
 
+## Retos con corrección
+
+En **Aprender → Retos mineros** cada sala tiene tres ejercicios. Las respuestas se buscan en la app y se corrigen al momento, con pistas para los errores típicos (por ejemplo, confundir volumen bruto con neto). Tras dos errores se puede ver la respuesta, pero no suma. El avance se guarda en el navegador (`localStorage`, `rackvol_challenges_v1`).
+
+Las soluciones no están escritas a mano: `src/utils/miningChallenges.ts` las calcula con la plantilla original y las mismas funciones de la interfaz. Se corrige contra la sala original, no contra los cambios del proyecto abierto.
+
 ## Cómo se usan los supuestos
 
 - En la ficha y el pre-ensayo, las áreas de fuga son informativas: la retención usa el perfil de fuga supuesto de la plantilla.
@@ -37,4 +43,4 @@ Ocho recintos **ficticios** para entrenar la preparación de un ensayo de integr
 
 ## Agregar otra sala
 
-Añade el `id` en `RoomTemplateId`, la entrada en `src/data/miningTemplates.ts`, su icono y tono en `TemplateGallery.tsx`, y ajusta los conteos de `tests/logic.test.ts`. Usa nombres ficticios y rotula toda fuga como supuesto.
+Añade el `id` en `RoomTemplateId`, la entrada en `src/data/miningTemplates.ts`, su icono y tono en `TemplateGallery.tsx`, sus tres ejercicios en `BUILDERS` y `CHALLENGE_ROOMS` (`src/utils/miningChallenges.ts`), y ajusta los conteos de `tests/logic.test.ts`. Usa nombres ficticios y rotula toda fuga como supuesto.

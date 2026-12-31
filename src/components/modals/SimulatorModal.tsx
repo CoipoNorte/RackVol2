@@ -28,6 +28,7 @@ import { computeAirProperties, computeFanTestResults } from '../../utils/physics
 import { LabDirection, PressureLabState } from '../../utils/pressureLab';
 import { Modal } from '../Modal';
 import { AgentsTab } from '../simulator/AgentsTab';
+import { RoomTemplateId } from '../../data/roomTemplates';
 import { GuidedSession } from '../../utils/guidedTest';
 import { computeHoldTimeEstimate } from '../../utils/holdTimeModel';
 import { DischargeTab } from '../simulator/DischargeTab';
@@ -46,7 +47,7 @@ const SIMULATOR_TABS = [
   { id: 'readings' as const, label: 'Ensayo Q-P', mobileLabel: 'Ensayo', icon: SlidersHorizontal },
   { id: 'pretest' as const, label: 'Pre-ensayo', mobileLabel: 'Pre', icon: ClipboardList },
   { id: 'agents' as const, label: 'Agentes', mobileLabel: 'Agentes', icon: FlaskConical },
-  { id: 'learn' as const, label: 'Aprender', mobileLabel: 'Casos', icon: BookOpen },
+  { id: 'learn' as const, label: 'Aprender', mobileLabel: 'Aula', icon: BookOpen },
 ];
 
 interface SimulatorModalProps {
@@ -69,6 +70,7 @@ interface SimulatorModalProps {
   onChangeFanTest: (next: FanTestConfig) => void;
   onChangeAgent: (agent: GasAgent) => void;
   onLoadScenario: (scenario: TrainingScenario) => void;
+  onOpenTemplate: (id: RoomTemplateId) => void;
   onSetAirflowMode: (mode: AirflowMode) => void;
   onStartGas: () => void;
   onCopied: (label: string, value: string) => void;
@@ -94,6 +96,7 @@ export const SimulatorModal: React.FC<SimulatorModalProps> = ({
   onChangeFanTest,
   onChangeAgent,
   onLoadScenario,
+  onOpenTemplate,
   onSetAirflowMode,
   onStartGas,
   onCopied,
@@ -101,6 +104,8 @@ export const SimulatorModal: React.FC<SimulatorModalProps> = ({
   const [tab, setTab] = useState<SimulatorTab>(initialTab);
   // Vive aquí para no perder el ensayo al cambiar de pestaña o cerrar la ventana
   const [guidedSession, setGuidedSession] = useState<GuidedSession | null>(null);
+  // El reto elegido se conserva mientras se buscan datos en otras pantallas
+  const [challengeId, setChallengeId] = useState<RoomTemplateId | null>(null);
   const [prevOpen, setPrevOpen] = useState(open);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
@@ -157,7 +162,7 @@ export const SimulatorModal: React.FC<SimulatorModalProps> = ({
               ? 'Pre-ensayo y Escenarios Comparables'
               : tab === 'agents'
                 ? 'Agentes Limpios y Dimensionamiento'
-                : 'Academia Práctica · Casos y Quiz'
+                : 'Academia Práctica'
       }
       subtitle="Simulación educativa de integridad de envolvente, gases inertes y halocarbonos"
       icon={
@@ -332,6 +337,12 @@ export const SimulatorModal: React.FC<SimulatorModalProps> = ({
         {tab === 'learn' && (
           <LearnTab
             onLoadScenario={handleLoadScenario}
+            challenges={{
+              currentRoomName: room.name,
+              selected: challengeId,
+              onSelect: setChallengeId,
+              onOpenRoom: onOpenTemplate,
+            }}
             guided={{
               roomName: room.name,
               fanTest,
