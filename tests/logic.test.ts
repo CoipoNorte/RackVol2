@@ -57,8 +57,8 @@ import {
   buildFanTesticReadingsCsv,
   FANTESTIC_HANDOFF_VERSION,
 } from '../src/utils/fantestic';
-import { getGasColumn } from '../src/utils/holdTimeModel';
-import { computeFanTestResults } from '../src/utils/physics';
+import { computeHoldTimeEstimate, getGasColumn } from '../src/utils/holdTimeModel';
+import { computeAirProperties, computeFanTestResults } from '../src/utils/physics';
 import {
   buildDischargeInput,
   buildDischargePredictions,
@@ -2017,4 +2017,64 @@ test('retención: usa la altura útil y descarta plenums de la capa que desciend
   const column = getGasColumn(hold(withPlenum(true)).metrics);
   near(column.heightM, 2.7, 1e-9);
   near(column.protectedHeightM, 2.5, 1e-9);
+});
+
+test('retención: la interfase coincide con el balance numérico para cualquier reparto de fuga', () => {
+  const ws = createWorkspaceFromTemplate('empty');
+  const [H, Hp, V, n] = [3, 2.4, 150, 0.65];
+  const base = computeRoomMetrics(ws.room, [], ws.features, []);
+  const metrics = {
+    ...base,
+    usableHeight: H,
+    effectiveProtectedHeight: Hp,
+    netVolume: V,
+    includedPlenumVolume: 0,
+  };
+  const rhoAir = computeAirProperties(ws.environment).airDensityKgM3;
+  // Pesados y uno más liviano que el aire (sale por arriba).
+  for (const [agent, k] of [['HFC-227ea', 80], ['IG-541', 80], ['IG-100', 2500]] as const) {
+    const spec = getGasAgentSpec(agent);
+    const ci = spec.typicalConcPct / 100;
+    const hold = (F: number, bias = 0, model: 'sharp' | 'wide' = 'sharp') =>
+      computeHoldTimeEstimate(
+        metrics,
+        ws.environment,
+        {
+          ...ws.fanTest,
+          holdModel: model,
+          initialConcPct: ci * 100,
+          minimumHoldConcPct: ci * 85,
+          lowerLeakageFraction: F,
+          holdBiasPressurePa: bias,
+        },
+        agent,
+        k,
+        n,
+        'assumed-leak-profile'
+      ).minutes!;
+    for (const F of [0.5, 0.35, 0.2]) {
+      const opening = (id: string, z: number, f: number) => ({
+        id, label: id, z, areaCm2: 1, k: (k * f) / 3600,
+      });
+      const numeric = simulateDischarge(
+        {
+          heightM: H,
+          protectedHeightM: Hp,
+          volumeM3: V,
+          layerVolumeM3: V,
+          rhoAir,
+          relativeDensity: spec.relativeDensity,
+          initialConc: ci,
+          minimumConc: ci * 0.85,
+          exponent: n,
+          openings: [opening('piso', 0, F), opening('techo', H, 1 - F)],
+        },
+        'interface'
+      ).holdMin!;
+      assert.ok(numeric > 1 && numeric < 200, `${agent} F=${F}: ${numeric}`);
+      near(hold(F) / numeric, 1, 0.05);
+      assert.ok(hold(F, 0, 'wide') <= hold(F) + 1e-9);
+      assert.ok(hold(F, 2) < hold(F), 'el bias acorta la retención');
+    }
+  }
 });

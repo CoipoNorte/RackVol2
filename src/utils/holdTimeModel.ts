@@ -131,12 +131,17 @@ export function computeHoldTimeEstimate(
   const rhoAir = Math.max(0.3, air.airDensityKgM3);
   const rhoMix = rhoAir * (1 + cInitial * (spec.relativeDensity - 1));
   const k2 = k1 * Math.pow(rhoAir / 2, n);
-  const ratio = Math.pow(F / Math.max(1e-6, 1 - F), 1 / n);
+  const heavy = rhoMix > rhoAir;
+  // Fracción de la fuga en el lado por donde sale la mezcla (abajo si es pesada).
+  const leakageSideFraction = heavy ? F : 1 - F;
+  // Igualar lo que sale con lo que entra reparte la presión de la columna entre ambos lados:
+  // F·(ΔPs/ρmix)ⁿ = (1−F)·(ΔPe/ρaire)ⁿ  ⇒  2ΔPs/ρmix = 2ΔP/(ρmix + ρaire·r).
+  // `r` pondera solo la densidad del aire que entra; no multiplica toda la expresión.
+  const ratio = Math.pow(leakageSideFraction / (1 - leakageSideFraction), 1 / n);
   const g = 9.80665;
-  const k3 =
-    ((2 * g * Math.abs(rhoMix - rhoAir)) / Math.max(0.1, rhoMix + rhoAir)) * ratio;
-  const k4 =
-    ((2 * Math.abs(fanTest.holdBiasPressurePa)) / Math.max(0.1, rhoMix + rhoAir)) * ratio;
+  const densityTerm = Math.max(0.1, rhoMix + rhoAir * ratio);
+  const k3 = (2 * g * Math.abs(rhoMix - rhoAir)) / densityTerm;
+  const k4 = (2 * Math.abs(fanTest.holdBiasPressurePa)) / densityTerm;
 
   if (fanTest.holdModel === 'continuous') {
     const minutes = estimateContinuousMixing(
@@ -177,7 +182,6 @@ export function computeHoldTimeEstimate(
   // The wide-interface adjustment uses the concentration threshold to move the
   // equivalent interface closer to the starting boundary (ceiling for heavy,
   // floor symmetry for lighter-than-air), giving a more conservative result.
-  const heavy = rhoMix > rhoAir;
   const diffRatio = Math.min(1, cInitial / (2 * cMinimum));
   let lowerHeight = heavy ? Hp : H0 - Hp;
   if (fanTest.holdModel === 'wide') {
@@ -190,7 +194,6 @@ export function computeHoldTimeEstimate(
   const upperA = k3 * H0 + k4;
   const lowerA = k3 * lowerHeight + k4;
   const powerTerm = powIntegralTerm(upperA, lowerA, n);
-  const leakageSideFraction = heavy ? F : 1 - F;
   const denominator = k2 * leakageSideFraction * k3;
   const seconds = (layerVolumeM3 / H0) * (powerTerm / denominator);
   if (!Number.isFinite(seconds) || seconds <= 0) {

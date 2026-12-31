@@ -75,7 +75,8 @@ Entradas: $V$, $H_0$, $H_p$, $c_i$, $c_{\min}$, $F \in [0.15, 0.50]$, $P_{bh}$ (
 
 ### Interfase descendente (`sharp` y `wide`)
 Basada en la forma publicada de dos zonas de fuga (NFPA 2001 Annex C / ISO 14520 Annex E):
-$$k_2 = k_1 \left(\frac{\rho_{\text{air}}}{2}\right)^n, \quad k_3 = \frac{2g|\rho_{\text{mix}} - \rho_{\text{air}}|}{\rho_{\text{mix}} + \rho_{\text{air}}}\left(\frac{F}{1-F}\right)^{1/n}, \quad k_4 = \frac{2|P_{bh}|}{\rho_{\text{mix}} + \rho_{\text{air}}}\left(\frac{F}{1-F}\right)^{1/n}$$
+$$k_2 = k_1 \left(\frac{\rho_{\text{air}}}{2}\right)^n, \quad r = \left(\frac{F_{\text{lado}}}{1-F_{\text{lado}}}\right)^{1/n}, \quad k_3 = \frac{2g|\rho_{\text{mix}} - \rho_{\text{air}}|}{\rho_{\text{mix}} + \rho_{\text{air}}\,r}, \quad k_4 = \frac{2|P_{bh}|}{\rho_{\text{mix}} + \rho_{\text{air}}\,r}$$
+- $r$ sale de igualar caudales, $F_{\text{lado}}(\Delta P_s/\rho_{\text{mix}})^n = (1-F_{\text{lado}})(\Delta P_e/\rho_{\text{air}})^n$, y pondera solo la densidad del aire entrante. Una prueba contrasta `sharp` con el balance numérico de `dischargeSim.ts` (fugas en piso y techo).
 - Si es gas pesado ($\rho_{\text{mix}} > \rho_{\text{air}}$): `leakageSideFraction = F`, altura inferior en `sharp` = $H_p$.
 - Si es gas liviano ($\rho_{\text{mix}} < \rho_{\text{air}}$): `leakageSideFraction = 1 - F`, altura simétrica en `sharp` = $H_0 - H_p$.
 - En **`wide`** (difusa, conservadora):
