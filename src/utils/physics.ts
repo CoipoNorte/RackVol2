@@ -7,7 +7,6 @@ import {
   getGasAgentSpec,
   HoldModel,
   LEAK_PROFILES,
-  RoomConfig,
   RoomMetrics,
 } from '../types/rackvol';
 import { analyzeFanTestReadings, FanTestAnalysis } from './fanTestAnalysis';
@@ -119,7 +118,6 @@ export function computeAirProperties(env: EnvironmentConfig): AirProperties {
  * Utiliza ley de orificio + escalado por exponente `n` y una aproximación de drenaje descendente.
  */
 export function computeFanTestResults(
-  room: RoomConfig,
   metrics: RoomMetrics,
   env: EnvironmentConfig,
   fanTest: FanTestConfig,
@@ -161,7 +159,7 @@ export function computeFanTestResults(
   const netVol = Math.max(1, metrics.netVolume);
   const ach50 = airflow50M3h / netVol;
   const specificLeakageM3hM2 = airflow50M3h / Math.max(1, metrics.envelopeArea);
-  const hold = computeHoldTimeEstimate(room, metrics, env, fanTest, gasAgent, k1, n, dataSource);
+  const hold = computeHoldTimeEstimate(metrics, env, fanTest, gasAgent, k1, n, dataSource);
   const estimatedHoldTimeMin = hold.minutes;
   const aboveReferenceTime = estimatedHoldTimeMin !== null && estimatedHoldTimeMin >= fanTest.requiredHoldTimeMin;
   const ratingLabel =

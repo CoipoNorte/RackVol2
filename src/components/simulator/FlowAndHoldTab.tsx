@@ -18,13 +18,13 @@ import {
   HoldModel,
   LEAK_PROFILES,
   LeakProfile,
-  RoomConfig,
   RoomMetrics,
   EnvironmentConfig,
 } from '../../types/rackvol';
 import { fmtNum } from '../../utils/calculations';
 import { cn } from '../../utils/cn';
 import { AirProperties, FanTestResults, getEffectiveElaCm2 } from '../../utils/physics';
+import { getGasColumn } from '../../utils/holdTimeModel';
 import {
   buildHoldDecaySeries,
   compareHoldModels,
@@ -38,7 +38,6 @@ const LEAK_KEYS: Array<Exclude<LeakProfile, 'custom'>> = ['hermetic', 'good', 'm
 const LIMIT_PRESETS = [250, 500, 1000];
 
 interface FlowAndHoldTabProps {
-  room: RoomConfig;
   environment: EnvironmentConfig;
   metrics: RoomMetrics;
   gasAgent: GasAgent;
@@ -54,7 +53,6 @@ interface FlowAndHoldTabProps {
 }
 
 export const FlowAndHoldTab: React.FC<FlowAndHoldTabProps> = ({
-  room,
   environment,
   metrics,
   gasAgent,
@@ -72,7 +70,6 @@ export const FlowAndHoldTab: React.FC<FlowAndHoldTabProps> = ({
   const elaVal = getEffectiveElaCm2(fanTest);
 
   const comparison = compareHoldModels(
-    room,
     metrics,
     environment,
     fanTest,
@@ -81,9 +78,10 @@ export const FlowAndHoldTab: React.FC<FlowAndHoldTabProps> = ({
     ftRes.leakExponent,
     ftRes.dataSource
   );
-  const decaySeries = buildHoldDecaySeries(comparison, room, fanTest);
+  const gasColumn = getGasColumn(metrics);
+  const decaySeries = buildHoldDecaySeries(comparison, metrics, fanTest);
   const neutralPlane = computeNeutralPlane(
-    room,
+    metrics,
     environment,
     fanTest,
     gasAgent,
@@ -377,14 +375,14 @@ export const FlowAndHoldTab: React.FC<FlowAndHoldTabProps> = ({
             <HoldTimeComparisonChart
               series={decaySeries}
               comparison={comparison}
-              room={room}
+              column={gasColumn}
               requiredHoldTimeMin={fanTest.requiredHoldTimeMin}
               selectedModel={fanTest.holdModel}
             />
           </div>
           <div className="lg:col-span-5">
             <RoomProfileDiagram
-              room={room}
+              column={gasColumn}
               tallestHeight={metrics.tallestRack?.height ?? 0}
               lowerLeakageFraction={fanTest.lowerLeakageFraction}
               neutralPlane={neutralPlane}

@@ -230,12 +230,11 @@ function buildScenario(
   },
   input: PreTestInput
 ): PreTestScenarioResult {
-  const { room, environment, metrics, gasAgent, fanTest } = input;
+  const { environment, metrics, gasAgent, fanTest } = input;
   const ela10Cm2 = base.ela10Cm2 * spec.elaFactor;
   const k1 = base.k1 * spec.elaFactor;
   const exponent = base.exponent;
   const hold = computeHoldTimeEstimate(
-    room,
     metrics,
     environment,
     fanTest,
@@ -536,11 +535,10 @@ function buildMeasurementPlan(
 }
 
 export function buildPreTestAssessment(input: PreTestInput): PreTestAssessment {
-  const { room, environment, metrics, gasAgent, fanTest } = input;
-  const ftRes = computeFanTestResults(room, metrics, environment, fanTest, gasAgent);
+  const { environment, metrics, gasAgent, fanTest } = input;
+  const ftRes = computeFanTestResults(metrics, environment, fanTest, gasAgent);
   const sourceMeta = DATA_SOURCE_META[ftRes.dataSource];
   const maxAllowable = solveMaxAllowableEla10(
-    room,
     metrics,
     environment,
     fanTest,

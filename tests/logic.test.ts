@@ -57,6 +57,7 @@ import {
   buildFanTesticReadingsCsv,
   FANTESTIC_HANDOFF_VERSION,
 } from '../src/utils/fantestic';
+import { getGasColumn } from '../src/utils/holdTimeModel';
 import { computeFanTestResults } from '../src/utils/physics';
 import {
   buildDischargeInput,
@@ -380,7 +381,6 @@ test('traspaso FanTestic usa metadatos, base de volumen, método explícito y so
   };
   const metrics = computeRoomMetrics(state.room, state.racks, state.features);
   const results = computeFanTestResults(
-    state.room,
     metrics,
     state.environment,
     state.fanTest,
@@ -1659,7 +1659,6 @@ test('entrega 5: pre-ensayo con escenarios A/B/C, curva con banda, checklist y p
   assert.match(reportHtml, /no es un resultado PASS\/FAIL certificado/i);
 
   const results = computeFanTestResults(
-    state.room,
     metrics,
     state.environment,
     state.fanTest,
@@ -1732,7 +1731,6 @@ test('entrega 6: pulido final, accesibilidad de datos y coherencia de exportacio
 
   // Handoff JSON serializable e íntegro (sin .fxml) y coherencia con filas/guía.
   const results = computeFanTestResults(
-    state.room,
     metrics,
     state.environment,
     state.fanTest,
@@ -1816,7 +1814,7 @@ test('plantillas de minería chilena: supuestos etiquetados, equipos despejados 
     for (const obj of ws.objects) {
       assert.ok(obj.elevation + obj.height <= metrics.usableHeight + 1e-6, `${template.id}: ${obj.label}`);
     }
-    const results = computeFanTestResults(ws.room, metrics, ws.environment, ws.fanTest, ws.gasAgent);
+    const results = computeFanTestResults(metrics, ws.environment, ws.fanTest, ws.gasAgent);
     assert.equal(results.dataSource, 'assumed-leak-profile');
   }
 
@@ -1830,7 +1828,7 @@ test('laboratorio de presiones: reparto por fuga, sellado, mediciones y predicci
   const ws = createWorkspaceFromTemplate('mine-ccm');
   const leaks = ws.features.leaks;
   const metrics = computeRoomMetrics(ws.room, ws.racks, ws.features, ws.objects);
-  const base = computeFanTestResults(ws.room, metrics, ws.environment, ws.fanTest, ws.gasAgent);
+  const base = computeFanTestResults(metrics, ws.environment, ws.fanTest, ws.gasAgent);
   const lab = computePressureLab(leaks, base, 50, []);
 
   // Todo abierto coincide con el cálculo general y las partes suman el total.
@@ -1850,7 +1848,7 @@ test('laboratorio de presiones: reparto por fuga, sellado, mediciones y predicci
   near(sealed.leaks[1].flowM3h, lab.leaks[1].flowM3h, 1e-9);
   assert.equal(sealed.leaks[0].flowM3h, 0);
   const hold = (r: typeof lab) =>
-    computeLabHoldMinutes(r, ws.room, metrics, ws.environment, ws.fanTest, ws.gasAgent);
+    computeLabHoldMinutes(r, metrics, ws.environment, ws.fanTest, ws.gasAgent);
   assert.ok(hold(sealed)! > hold(lab)!);
 
   // Con lecturas, la fuga medida manda sobre un inventario mayor.
@@ -1906,6 +1904,7 @@ test('después de la descarga: equilibrio de flujos, altura de fugas, modos y pr
     heightM: 3,
     protectedHeightM: 2,
     volumeM3: 150,
+    layerVolumeM3: 150,
     rhoAir: 1.2,
     relativeDensity: 6,
     initialConc: 0.07,
@@ -1965,7 +1964,7 @@ test('después de la descarga: equilibrio de flujos, altura de fugas, modos y pr
   for (const template of ROOM_TEMPLATES) {
     const ws = createWorkspaceFromTemplate(template.id);
     const metrics = computeRoomMetrics(ws.room, ws.racks, ws.features, ws.objects);
-    const ftRes = computeFanTestResults(ws.room, metrics, ws.environment, ws.fanTest, ws.gasAgent);
+    const ftRes = computeFanTestResults(metrics, ws.environment, ws.fanTest, ws.gasAgent);
     const inputWith = (sealedIds: string[]) =>
       buildDischargeInput({ ...ws, metrics, ftRes, sealedIds });
     for (const mode of ['interface', 'mixed'] as const) {
@@ -1983,4 +1982,39 @@ test('después de la descarga: equilibrio de flujos, altura de fugas, modos y pr
       }
     }
   }
+});
+
+test('retención: usa la altura útil y descarta plenums de la capa que desciende', () => {
+  const ws = createWorkspaceFromTemplate('mine-control-room');
+  const hold = (features: typeof ws.features, height = ws.room.height, model: 'sharp' | 'wide' | 'continuous' = 'sharp') => {
+    const metrics = computeRoomMetrics({ ...ws.room, height }, ws.racks, features, []);
+    return {
+      metrics,
+      minutes: computeFanTestResults(metrics, ws.environment, { ...ws.fanTest, holdModel: model }, ws.gasAgent)
+        .estimatedHoldTimeMin!,
+    };
+  };
+  const withPlenum = (includePlenumVolume: boolean) => ({
+    ...ws.features,
+    raisedFloor: { ...ws.features.raisedFloor, includePlenumVolume },
+  });
+  const plain = {
+    ...ws.features,
+    raisedFloor: { ...ws.features.raisedFloor, enabled: false },
+    falseCeiling: { ...ws.features.falseCeiling, enabled: false },
+  };
+
+  // Entre piso y cielo falsos hay 2,7 m: equivale a una sala simple de esa altura.
+  for (const model of ['sharp', 'wide', 'continuous'] as const) {
+    near(hold(withPlenum(false), 3.2, model).minutes, hold(plain, 2.7, model).minutes, 1e-6);
+  }
+  // Incluir el plenum suma agente, pero no alarga el descenso de la capa.
+  assert.ok(hold(withPlenum(true)).metrics.netVolume > hold(withPlenum(false)).metrics.netVolume);
+  near(hold(withPlenum(true)).minutes, hold(withPlenum(false)).minutes, 1e-6);
+  // Una losa más alta sobre el mismo cielo falso no cambia la retención.
+  near(hold(withPlenum(false), 4.5).minutes, hold(withPlenum(false), 3.2).minutes, 1e-6);
+
+  const column = getGasColumn(hold(withPlenum(true)).metrics);
+  near(column.heightM, 2.7, 1e-9);
+  near(column.protectedHeightM, 2.5, 1e-9);
 });

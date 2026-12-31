@@ -1,6 +1,7 @@
 import React from 'react';
-import { FanTestReading, HoldModel, RoomConfig } from '../../types/rackvol';
+import { FanTestReading, HoldModel } from '../../types/rackvol';
 import { fmtNum } from '../../utils/calculations';
+import { getGasColumn } from '../../utils/holdTimeModel';
 import { analyzeFanTestReadings } from '../../utils/fanTestAnalysis';
 import {
   HoldCurvePoint,
@@ -224,17 +225,18 @@ export const LeakCurveChart: React.FC<{
 export const HoldTimeComparisonChart: React.FC<{
   series: { maxMin: number; points: HoldCurvePoint[] };
   comparison: HoldModelComparisonEntry[];
-  room: RoomConfig;
+  /** Columna de gas: altura útil y altura protegida efectiva. */
+  column: ReturnType<typeof getGasColumn>;
   requiredHoldTimeMin: number;
   selectedModel: HoldModel;
-}> = ({ series, comparison, room, requiredHoldTimeMin, selectedModel }) => {
+}> = ({ series, comparison, column, requiredHoldTimeMin, selectedModel }) => {
   const width = 540;
   const height = 178;
   const pad = { left: 42, right: 16, top: 14, bottom: 28 };
   const plotW = width - pad.left - pad.right;
   const plotH = height - pad.top - pad.bottom;
 
-  const hpRatio = Math.max(0.1, Math.min(0.95, room.protectedHeight / Math.max(0.5, room.height)));
+  const hpRatio = Math.max(0.1, Math.min(0.95, column.protectedHeightM / column.heightM));
   const x = (t: number) => pad.left + (Math.min(series.maxMin, Math.max(0, t)) / series.maxMin) * plotW;
   const y = (r: number) => pad.top + (1 - Math.max(0, Math.min(1, r))) * plotH;
 
@@ -310,7 +312,7 @@ export const HoldTimeComparisonChart: React.FC<{
             fill="#059669"
             className="font-mono font-semibold"
           >
-            Hp {fmtNum(room.protectedHeight, 1)} m ({Math.round(hpRatio * 100)}%)
+            Hp {fmtNum(column.protectedHeightM, 1)} m ({Math.round(hpRatio * 100)}%)
           </text>
 
           {/* Meta de tiempo (ej. 10 min) */}
@@ -402,13 +404,14 @@ export const HoldTimeComparisonChart: React.FC<{
 };
 
 export const RoomProfileDiagram: React.FC<{
-  room: RoomConfig;
+  /** Columna de gas: altura útil y altura protegida efectiva. */
+  column: ReturnType<typeof getGasColumn>;
   tallestHeight: number;
   lowerLeakageFraction: number;
   neutralPlane: NeutralPlaneInfo;
-}> = ({ room, tallestHeight, lowerLeakageFraction, neutralPlane }) => {
-  const H0 = Math.max(1, room.height);
-  const hpY = 128 - (Math.min(room.protectedHeight, H0) / H0) * 104;
+}> = ({ column, tallestHeight, lowerLeakageFraction, neutralPlane }) => {
+  const H0 = column.heightM;
+  const hpY = 128 - (column.protectedHeightM / H0) * 104;
   const npY = 128 - Math.min(1, Math.max(0, neutralPlane.ratio)) * 104;
   const rackH = Math.min(H0, tallestHeight);
   const rackTopY = 128 - (rackH / H0) * 104;
@@ -486,7 +489,7 @@ export const RoomProfileDiagram: React.FC<{
         {/* Línea de Altura protegida Hp */}
         <line x1="70" y1={hpY} x2="250" y2={hpY} stroke="#10b981" strokeWidth="1.4" strokeDasharray="4 3" />
         <text x="66" y={hpY + 3} textAnchor="end" fontSize="8" fill="#059669" className="font-mono font-bold">
-          Hp {fmtNum(room.protectedHeight, 2)}m
+          Hp {fmtNum(column.protectedHeightM, 2)}m
         </text>
 
         {/* Plano neutro H_np */}

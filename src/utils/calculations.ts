@@ -156,9 +156,8 @@ export function computeRoomMetrics(
 export function buildTextReport(state: WorkspaceState, metrics: RoomMetrics): string {
   const { room, environment, door, racks, gasAgent } = state;
   const objects = state.objects ?? [];
-  const ftRes = computeFanTestResults(room, metrics, environment, state.fanTest, gasAgent);
+  const ftRes = computeFanTestResults(metrics, environment, state.fanTest, gasAgent);
   const maxEla = solveMaxAllowableEla10(
-    room,
     metrics,
     environment,
     state.fanTest,
@@ -305,9 +304,8 @@ export function buildTsvReport(state: WorkspaceState, metrics: RoomMetrics): str
   const { room, environment, door, racks, gasAgent, features } = state;
   const objects = state.objects ?? [];
   const featureSummary = computeRoomFeatureSummary(room, features);
-  const ftRes = computeFanTestResults(room, metrics, environment, state.fanTest, gasAgent);
+  const ftRes = computeFanTestResults(metrics, environment, state.fanTest, gasAgent);
   const maxEla = solveMaxAllowableEla10(
-    room,
     metrics,
     environment,
     state.fanTest,

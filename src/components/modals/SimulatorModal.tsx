@@ -106,7 +106,7 @@ export const SimulatorModal: React.FC<SimulatorModalProps> = ({
   }
 
   const air = computeAirProperties(environment);
-  const ftRes = computeFanTestResults(room, metrics, environment, fanTest, gasAgent);
+  const ftRes = computeFanTestResults(metrics, environment, fanTest, gasAgent);
   const testAnalysis = analyzeFanTestReadings(fanTest);
 
   const handleTabKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
@@ -274,7 +274,6 @@ export const SimulatorModal: React.FC<SimulatorModalProps> = ({
 
         {tab === 'fantest' && (
           <FlowAndHoldTab
-            room={room}
             environment={environment}
             metrics={metrics}
             gasAgent={gasAgent}
@@ -316,7 +315,6 @@ export const SimulatorModal: React.FC<SimulatorModalProps> = ({
 
         {tab === 'agents' && (
           <AgentsTab
-            room={room}
             environment={environment}
             metrics={metrics}
             gasAgent={gasAgent}

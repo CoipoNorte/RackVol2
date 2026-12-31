@@ -283,7 +283,7 @@ export const PressureLabTab: React.FC<PressureLabTabProps> = ({
     [features.leaks, ftRes, lab.pressurePa, fanTest.lowerLeakageFraction]
   );
   const holdOf = (r: PressureLabResult) =>
-    computeLabHoldMinutes(r, room, metrics, environment, fanTest, gasAgent);
+    computeLabHoldMinutes(r, metrics, environment, fanTest, gasAgent);
   const holdNow = holdOf(result);
   const holdAll = holdOf(allOpen);
   const holdText = (v: number | null) => (v === null ? '—' : `${fmtNum(v, 1)} min`);

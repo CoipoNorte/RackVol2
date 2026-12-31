@@ -124,7 +124,7 @@ export function buildTechnicalReportHtml(
   const metrics = providedMetrics ?? computeRoomMetrics(room, racks, features, objects);
   const featureSummary = computeRoomFeatureSummary(room, features);
   const spec = getGasAgentSpec(gasAgent);
-  const ftRes = computeFanTestResults(room, metrics, environment, fanTest, gasAgent);
+  const ftRes = computeFanTestResults(metrics, environment, fanTest, gasAgent);
   const venting = computeVentingEstimate(
     metrics,
     environment,
@@ -134,7 +134,6 @@ export function buildTechnicalReportHtml(
     ftRes.leakExponent
   );
   const maxEla = solveMaxAllowableEla10(
-    room,
     metrics,
     environment,
     fanTest,

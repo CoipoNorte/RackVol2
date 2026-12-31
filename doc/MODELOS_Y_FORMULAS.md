@@ -69,7 +69,9 @@ Constantes de referencia: $C_d = 0.61$, $\rho_{\text{ref}} = 1.2\ \text{kg/m}^3$
 
 ## 4. Modelos de *Hold Time* (`src/utils/holdTimeModel.ts`)
 
-Entradas: $V = V_{\text{neto}}$, $H_0 = H$, $H_p$, $c_i$, $c_{\min}$, $F \in [0.15, 0.50]$, $P_{bh}$ (`holdBiasPressurePa`), $k_1$ (`m³/s/Paⁿ`), $n \in [0.45, 1.0]$, $\rho_{\text{mix}} = \rho_{\text{air}}(1 + c_i (\rho_{\text{rel}} - 1))$.
+Alturas y volumen salen de `getGasColumn(metrics)`: $H_0$ es la altura **útil** (piso terminado a cielo falso o losa), $H_p$ la protegida efectiva y $V_{\text{capa}}$ el volumen neto sin plenums incluidos. La interfase usa $V_{\text{capa}}$; la mezcla continua usa $V_{\text{neto}}$.
+
+Entradas: $V$, $H_0$, $H_p$, $c_i$, $c_{\min}$, $F \in [0.15, 0.50]$, $P_{bh}$ (`holdBiasPressurePa`), $k_1$ (`m³/s/Paⁿ`), $n \in [0.45, 1.0]$, $\rho_{\text{mix}} = \rho_{\text{air}}(1 + c_i (\rho_{\text{rel}} - 1))$.
 
 ### Interfase descendente (`sharp` y `wide`)
 Basada en la forma publicada de dos zonas de fuga (NFPA 2001 Annex C / ISO 14520 Annex E):
@@ -82,7 +84,7 @@ $$k_2 = k_1 \left(\frac{\rho_{\text{air}}}{2}\right)^n, \quad k_3 = \frac{2g|\rh
   - Liviano: $H_{\text{low}} = \text{clamp}(H_0 - r H_p,\; H_0 - H_p, H_0)$
   *(Simetría corregida para que `wide <= sharp` incluso en `IG-100` con bias.)*
 - Integral:
-  $$t_s = \frac{V}{H_0} \cdot \frac{I(k_3 H_0 + k_4,\; k_3 H_{\text{low}} + k_4,\; n)}{k_2 \cdot F_{\text{lado}} \cdot k_3}, \quad I(a,b,n) = \begin{cases} \ln(a/b) & |1-n|<10^{-5} \\ \frac{a^{1-n}-b^{1-n}}{1-n} & \text{otros} \end{cases}$$
+  $$t_s = \frac{V_{\text{capa}}}{H_0} \cdot \frac{I(k_3 H_0 + k_4,\; k_3 H_{\text{low}} + k_4,\; n)}{k_2 \cdot F_{\text{lado}} \cdot k_3}, \quad I(a,b,n) = \begin{cases} \ln(a/b) & |1-n|<10^{-5} \\ \frac{a^{1-n}-b^{1-n}}{1-n} & \text{otros} \end{cases}$$
 - Acotado visualmente a `[0.25, 240]` min.
 
 ### Mezcla continua (`continuous`)
@@ -187,6 +189,6 @@ Modelo educativo cuasi-estático de flotabilidad, independiente de `computeHoldT
 - En cada paso se resuelve `p_piso` por bisección para que `Σ Q_i = 0`, con `Q_i = signo(Δp) · k_i · (|Δp| · ρ_aire / ρ_flujo)ⁿ`. El **plano neutro** es la cota donde `Δp = 0`.
 - **Por capas** (`interface`): lo que sale reduce la zona con gas y mueve la frontera. **Mezcla** (`mixed`): `dc/dt = −c · Q_sale / V`.
 - Retención: minutos hasta que la concentración a la altura protegida baja del mínimo; `null` si no ocurre en 240 min. Fugas a una sola altura no intercambian.
-- `V` es el volumen neto, `H` la altura útil. Las áreas vienen de `computePressureLab()` y la fuga difusa se reparte en 8 puntos parejos en altura.
-- **Diferencia con el modelo general:** este ubica toda la fuga en piso y techo (peor caso) y usa `room.height`; por eso suele dar menos tiempo. La interfaz muestra ambos y recomienda decidir con el menor.
+- `V` es el volumen neto (sin plenums en el modo por capas) y `H` la altura útil, igual que el modelo general. Las áreas vienen de `computePressureLab()` y la fuga difusa se reparte en 8 puntos parejos en altura.
+- **Diferencia con el modelo general:** este ubica toda la fuga en piso y techo (peor caso); por eso suele dar menos tiempo. La interfaz muestra ambos y recomienda decidir con el menor.
 - No incluye viento, enfriamiento, difusión ni CFD. Alturas y sellos de prueba son efímeros.

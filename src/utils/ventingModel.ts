@@ -4,10 +4,9 @@ import {
   GasAgent,
   getGasAgentSpec,
   HoldModel,
-  RoomConfig,
   RoomMetrics,
 } from '../types/rackvol';
-import { computeHoldTimeEstimate } from './holdTimeModel';
+import { computeHoldTimeEstimate, getGasColumn } from './holdTimeModel';
 import { computeAirProperties } from './physics';
 
 const CD = 0.61;
@@ -86,7 +85,7 @@ export function ela10ToK1(ela10Cm2: number, n: number): number {
  * (superior e inferior) a partir de F, exponente n, densidad y bias del hold.
  */
 export function computeNeutralPlane(
-  room: RoomConfig,
+  metrics: RoomMetrics,
   env: EnvironmentConfig,
   fanTest: FanTestConfig,
   gasAgent: GasAgent,
@@ -98,7 +97,7 @@ export function computeNeutralPlane(
   const cInit = Math.max(0.01, Math.min(0.85, fanTest.initialConcPct / 100));
   const rhoMix = rhoAir * (1 + cInit * (spec.relativeDensity - 1));
   const isHeavy = rhoMix >= rhoAir;
-  const H0 = Math.max(0.5, room.height);
+  const H0 = getGasColumn(metrics).heightM;
   const n = Math.max(0.45, Math.min(1.0, exponent));
   const F = Math.max(0.15, Math.min(0.5, fanTest.lowerLeakageFraction));
 
@@ -142,7 +141,6 @@ export function computeNeutralPlane(
  * que aún permite sostener `requiredHoldTimeMin` bajo el modelo elegido.
  */
 export function solveMaxAllowableEla10(
-  room: RoomConfig,
   metrics: RoomMetrics,
   env: EnvironmentConfig,
   fanTest: FanTestConfig,
@@ -158,7 +156,6 @@ export function solveMaxAllowableEla10(
   const testConfig: FanTestConfig = { ...fanTest, holdModel: model };
   const evalAt = (elaCm2: number) =>
     computeHoldTimeEstimate(
-      room,
       metrics,
       env,
       testConfig,
@@ -190,7 +187,6 @@ export function solveMaxAllowableEla10(
  * Compara simultáneamente los 3 modelos de retención y su máxima fuga admisible.
  */
 export function compareHoldModels(
-  room: RoomConfig,
   metrics: RoomMetrics,
   env: EnvironmentConfig,
   fanTest: FanTestConfig,
@@ -231,7 +227,6 @@ export function compareHoldModels(
 
   return defs.map((d) => {
     const est = computeHoldTimeEstimate(
-      room,
       metrics,
       env,
       { ...fanTest, holdModel: d.model },
@@ -240,7 +235,7 @@ export function compareHoldModels(
       exponent,
       source
     );
-    const maxEla = solveMaxAllowableEla10(room, metrics, env, fanTest, gasAgent, exponent, d.model);
+    const maxEla = solveMaxAllowableEla10(metrics, env, fanTest, gasAgent, exponent, d.model);
     return {
       model: d.model,
       label: d.label,
@@ -260,11 +255,11 @@ export function compareHoldModels(
  */
 export function buildHoldDecaySeries(
   comparison: HoldModelComparisonEntry[],
-  room: RoomConfig,
+  metrics: RoomMetrics,
   fanTest: FanTestConfig
 ): { maxMin: number; points: HoldCurvePoint[] } {
-  const H0 = Math.max(0.5, room.height);
-  const HpRatio = Math.max(0.1, Math.min(0.95, room.protectedHeight / H0));
+  const { heightM: H0, protectedHeightM } = getGasColumn(metrics);
+  const HpRatio = Math.max(0.1, Math.min(0.95, protectedHeightM / H0));
   const cInit = Math.max(1, fanTest.initialConcPct);
   const cMin = Math.max(0.5, Math.min(cInit - 0.1, fanTest.minimumHoldConcPct));
   const cTargetRatio = cMin / cInit;

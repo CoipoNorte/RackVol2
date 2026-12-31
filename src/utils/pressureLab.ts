@@ -3,7 +3,6 @@ import {
   FanTestConfig,
   GasAgent,
   LeakSpec,
-  RoomConfig,
   RoomMetrics,
 } from '../types/rackvol';
 import { fmtNum } from './calculations';
@@ -134,7 +133,6 @@ export function computePressureLab(
 /** Retención educativa con la fuga que queda abierta; null si no es calculable. */
 export function computeLabHoldMinutes(
   lab: Pick<PressureLabResult, 'openAreaCm2' | 'lowerFraction' | 'exponent'>,
-  room: RoomConfig,
   metrics: RoomMetrics,
   environment: EnvironmentConfig,
   fanTest: FanTestConfig,
@@ -143,7 +141,6 @@ export function computeLabHoldMinutes(
   // El modelo de retención no admite recintos con menos de 10 cm² de fuga.
   if (lab.openAreaCm2 < 10 || lab.lowerFraction === null) return null;
   return computeFanTestResults(
-    room,
     metrics,
     environment,
     {

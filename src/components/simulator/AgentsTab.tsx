@@ -9,7 +9,6 @@ import {
   GAS_AGENTS,
   GasAgent,
   getGasAgentSpec,
-  RoomConfig,
   RoomMetrics,
 } from '../../types/rackvol';
 import { fmtNum, roundTo } from '../../utils/calculations';
@@ -20,7 +19,6 @@ import { CopyButton } from '../CopyButton';
 const CYL_KEYS: CylinderSpecId[] = ['80L-200', '80L-300', '140L-300'];
 
 interface AgentsTabProps {
-  room: RoomConfig;
   environment: EnvironmentConfig;
   metrics: RoomMetrics;
   gasAgent: GasAgent;
@@ -31,7 +29,6 @@ interface AgentsTabProps {
 }
 
 export const AgentsTab: React.FC<AgentsTabProps> = ({
-  room,
   environment,
   metrics,
   gasAgent,
@@ -127,7 +124,7 @@ export const AgentsTab: React.FC<AgentsTabProps> = ({
                     dischargeTimeSec: a.defaultDischargeSec,
                   };
                   const s = computeGasSizing(metrics, environment, sampleFt, a.id);
-                  const r = computeFanTestResults(room, metrics, environment, sampleFt, a.id);
+                  const r = computeFanTestResults(metrics, environment, sampleFt, a.id);
                   const selected = a.id === gasAgent;
                   return (
                     <tr

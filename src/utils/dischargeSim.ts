@@ -9,6 +9,7 @@ import {
   RoomConfig,
 } from '../types/rackvol';
 import { fmtNum } from './calculations';
+import { getGasColumn } from './holdTimeModel';
 import { computeAirProperties, FanTestResults } from './physics';
 import { computePressureLab } from './pressureLab';
 import { computeRoomFeatureSummary, getLeakAnchor } from './roomFeatures';
@@ -44,6 +45,8 @@ export interface DischargeInput {
   heightM: number;
   protectedHeightM: number;
   volumeM3: number;
+  /** Volumen de la capa entre piso y cielo útiles, sin plenums (modo por capas). */
+  layerVolumeM3: number;
   rhoAir: number;
   relativeDensity: number;
   initialConc: number;
@@ -101,7 +104,7 @@ export function buildDischargeInput(params: {
 }): DischargeInput {
   const { room, features, metrics, environment, fanTest, gasAgent, ftRes, sealedIds, heights } = params;
   const summary = computeRoomFeatureSummary(room, features);
-  const heightM = Math.max(0.5, metrics.usableHeight);
+  const { heightM, protectedHeightM, layerVolumeM3 } = getGasColumn(metrics);
   const lab = computePressureLab(features.leaks, ftRes, 10, sealedIds);
   const kPerCm2 = ftRes.flowCoefficientM3hPerPaN / Math.max(1e-6, ftRes.elaCm2) / 3600;
   const clampZ = (z: number) => Math.max(0.02, Math.min(heightM - 0.02, z));
@@ -135,8 +138,9 @@ export function buildDischargeInput(params: {
   const initialConc = Math.max(0.01, Math.min(0.9, fanTest.initialConcPct / 100));
   return {
     heightM,
-    protectedHeightM: Math.max(0.1, Math.min(heightM, metrics.effectiveProtectedHeight)),
+    protectedHeightM,
     volumeM3: Math.max(0.1, metrics.netVolume),
+    layerVolumeM3: Math.max(0.1, layerVolumeM3),
     rhoAir: Math.max(0.3, computeAirProperties(environment).airDensityKgM3),
     relativeDensity: getGasAgentSpec(gasAgent).relativeDensity,
     initialConc,
@@ -190,7 +194,8 @@ function solveBalance(input: DischargeInput, conc: number, gasFrom: number, gasT
 }
 
 export function simulateDischarge(input: DischargeInput, mode: DischargeMode): DischargeSimulation {
-  const { heightM: H, volumeM3: V, protectedHeightM: Hp, initialConc, minimumConc, rhoAir } = input;
+  const { heightM: H, protectedHeightM: Hp, initialConc, minimumConc, rhoAir } = input;
+  const V = mode === 'mixed' ? input.volumeM3 : input.layerVolumeM3;
   const heavy = input.relativeDensity >= 1;
   const frames: DischargeFrame[] = [];
   let conc = initialConc;

@@ -237,7 +237,6 @@ export function App() {
   const fanTestResults = useMemo(
     () =>
       computeFanTestResults(
-        workspace.room,
         metrics,
         workspace.environment,
         workspace.fanTest,

@@ -59,9 +59,8 @@ export const SummaryModal: React.FC<SummaryModalProps> = ({
   const objects = state.objects ?? [];
   const featureSummary = computeRoomFeatureSummary(room, features);
   const spec = getGasAgentSpec(gasAgent);
-  const ftRes = computeFanTestResults(room, metrics, environment, state.fanTest, gasAgent);
+  const ftRes = computeFanTestResults(metrics, environment, state.fanTest, gasAgent);
   const maxEla = solveMaxAllowableEla10(
-    room,
     metrics,
     environment,
     state.fanTest,

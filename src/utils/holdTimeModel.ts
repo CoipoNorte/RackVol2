@@ -1,4 +1,4 @@
-import { EnvironmentConfig, FanTestConfig, GasAgent, GAS_AGENTS, HoldModel, RoomConfig, RoomMetrics } from '../types/rackvol';
+import { EnvironmentConfig, FanTestConfig, GasAgent, GAS_AGENTS, HoldModel, RoomMetrics } from '../types/rackvol';
 import { computeAirProperties } from './physics';
 
 export interface HoldTimeEstimate {
@@ -51,6 +51,24 @@ function estimateContinuousMixing(
 }
 
 /**
+ * Columna de gas que gobierna la retención: del piso terminado al cielo falso (o a la losa).
+ * `layerVolumeM3` excluye los plenums incluidos en el volumen neto: contienen agente, pero
+ * no forman parte de la capa que desciende dentro de la sala.
+ */
+export function getGasColumn(metrics: RoomMetrics): {
+  heightM: number;
+  protectedHeightM: number;
+  layerVolumeM3: number;
+} {
+  const heightM = Math.max(0.5, metrics.usableHeight);
+  return {
+    heightM,
+    protectedHeightM: Math.max(0.1, Math.min(metrics.effectiveProtectedHeight, heightM)),
+    layerVolumeM3: Math.max(0, metrics.netVolume - metrics.includedPlenumVolume),
+  };
+}
+
+/**
  * Simplified public-equation hold-time models for learning and sensitivity studies.
  * `k1` must be the measured or assumed flow coefficient in m³/h/Pa^n.
  * The NFPA-like sharp and ISO-like wide interface models follow the published
@@ -58,7 +76,6 @@ function estimateContinuousMixing(
  * screening model. None of these substitutes for the licensed standard calculation.
  */
 export function computeHoldTimeEstimate(
-  room: RoomConfig,
   metrics: RoomMetrics,
   env: EnvironmentConfig,
   fanTest: FanTestConfig,
@@ -85,8 +102,7 @@ export function computeHoldTimeEstimate(
           : 'Entrada de fuga por perfil didáctico; no es una medición de campo.',
   ];
 
-  const H0 = Math.max(0.2, room.height);
-  const Hp = Math.max(0.1, Math.min(room.protectedHeight, H0));
+  const { heightM: H0, protectedHeightM: Hp, layerVolumeM3 } = getGasColumn(metrics);
   const volume = Math.max(0, metrics.netVolume);
   const cInitial = Math.max(0.001, Math.min(0.9, fanTest.initialConcPct / 100));
   const cMinimum = Math.max(0.001, Math.min(0.9, fanTest.minimumHoldConcPct / 100));
@@ -176,7 +192,7 @@ export function computeHoldTimeEstimate(
   const powerTerm = powIntegralTerm(upperA, lowerA, n);
   const leakageSideFraction = heavy ? F : 1 - F;
   const denominator = k2 * leakageSideFraction * k3;
-  const seconds = (volume / H0) * (powerTerm / denominator);
+  const seconds = (layerVolumeM3 / H0) * (powerTerm / denominator);
   if (!Number.isFinite(seconds) || seconds <= 0) {
     return {
       minutes: null,
