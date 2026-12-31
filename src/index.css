@@ -390,6 +390,26 @@ input[type="range"].rv-range::-moz-range-thumb {
   }
 }
 
+.rv-airflow-on .rv-object-label {
+  visibility: hidden;
+}
+
+@keyframes rvLabFlow {
+  to {
+    stroke-dashoffset: -12;
+  }
+}
+
+.rv-lab-flow {
+  animation: rvLabFlow 1s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rv-lab-flow {
+    animation: none;
+  }
+}
+
 @keyframes rvFadeIn {
   from {
     opacity: 0;

@@ -67,6 +67,11 @@ import {
   summarizeProject,
 } from './utils/projects';
 import { computeFanTestResults } from './utils/physics';
+import {
+  computePressureLab,
+  createPressureLabState,
+  PressureLabState,
+} from './utils/pressureLab';
 import { adjustOpeningsToDoor } from './utils/roomFeatures';
 import {
   findFreeObjectSpot,
@@ -137,6 +142,8 @@ export function App() {
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
   const [gasStatus, setGasStatus] = useState<GasSimStatus>(IDLE_GAS);
   const [airflowMode, setAirflowMode] = useState<AirflowMode>('idle');
+  // Efímero: sellar en el laboratorio no modifica el proyecto.
+  const [pressureLab, setPressureLab] = useState<PressureLabState>(createPressureLabState);
   const [toast, setToast] = useState<ToastState | null>(null);
 
   const viewportRef = useRef<Viewport3DHandle | null>(null);
@@ -237,6 +244,34 @@ export function App() {
         workspace.gasAgent
       ),
     [workspace.room, metrics, workspace.environment, workspace.fanTest, workspace.gasAgent]
+  );
+
+  const labResult = useMemo(
+    () =>
+      computePressureLab(
+        workspace.features.leaks,
+        fanTestResults,
+        pressureLab.pressurePa,
+        pressureLab.active ? pressureLab.sealedIds : [],
+        workspace.fanTest.lowerLeakageFraction
+      ),
+    [workspace.features.leaks, workspace.fanTest.lowerLeakageFraction, fanTestResults, pressureLab]
+  );
+  // El reparto entre fugas no depende de la presión: evita reconstruir la escena al mover el control.
+  const airflowLeaksKey =
+    workspace.features.leaks.length === 0
+      ? ''
+      : JSON.stringify({
+          shares: labResult.leaks.map((l) => ({ id: l.id, share: Number(l.share.toFixed(4)) })),
+          diffuseShare: Number(labResult.diffuseShare.toFixed(4)),
+        });
+  const airflowLeaks = useMemo<{
+    shares: { id: string; share: number }[];
+    diffuseShare: number;
+  } | null>(
+    () => (airflowLeaksKey ? JSON.parse(airflowLeaksKey) : null),
+    // Mover una fuga cambia su posición aunque no cambie su parte del caudal.
+    [airflowLeaksKey, workspace.features]
   );
 
   const venting = useMemo(
@@ -352,6 +387,7 @@ export function App() {
     // Mantener la preferencia de tema actual al restablecer la sala
     fresh.preferences.theme = latestWorkspaceRef.current.preferences.theme;
     setWorkspace(fresh);
+    setPressureLab(createPressureLabState());
     setSelectedRackId(null);
     setSelectedObjectId(null);
     setAirflowMode('idle');
@@ -857,6 +893,7 @@ export function App() {
       setAirflowMode('idle');
       viewportRef.current?.stopGas();
       setGasStatus(IDLE_GAS);
+      setPressureLab(createPressureLabState());
       showToast('Proyecto importado desde JSON y guardado en IndexedDB.', 'success');
     },
     [showToast]
@@ -897,6 +934,7 @@ export function App() {
     setAirflowMode('idle');
     viewportRef.current?.stopGas();
     setGasStatus(IDLE_GAS);
+    setPressureLab(createPressureLabState());
   };
 
   const handleCreateProject = useCallback(
@@ -1052,6 +1090,7 @@ export function App() {
 
   const handleToggleAirflow = useCallback(
     (mode: Exclude<AirflowMode, 'idle'>) => {
+      setPressureLab((cur) => (cur.active ? { ...cur, active: false } : cur));
       setAirflowMode((cur) => {
         const next = cur === mode ? 'idle' : mode;
         if (next !== 'idle') {
@@ -1288,7 +1327,12 @@ export function App() {
           })
         }
         onStopAirflow={() => setAirflowMode('idle')}
-        onOpenSimulator={() => setActiveModal({ type: 'simulator', tab: 'fantest' })}
+        onOpenSimulator={() =>
+          setActiveModal({ type: 'simulator', tab: pressureLab.active ? 'pressure' : 'fantest' })
+        }
+        lab={pressureLab.active ? labResult : null}
+        airflowLeaks={airflowLeaks}
+        onChangeLabPressure={(pressurePa) => setPressureLab((cur) => ({ ...cur, pressurePa }))}
         onOpenHelp={handleOpenHelp}
         onRackClick={(rackId) => {
           handleSelectRack(rackId);
@@ -1448,12 +1492,22 @@ export function App() {
         gasAgent={workspace.gasAgent}
         fanTest={workspace.fanTest}
         airflowMode={airflowMode}
+        door={workspace.door}
+        lab={pressureLab}
+        onChangeLab={(patch) => setPressureLab((cur) => ({ ...cur, ...patch }))}
+        onShowLab3D={(direction) => {
+          setGasStatus(IDLE_GAS);
+          setPressureLab((cur) => ({ ...cur, active: true }));
+          setAirflowMode(direction);
+          setActiveModal(null);
+        }}
         onClose={() => setActiveModal(null)}
         onChangeFanTest={handleChangeFanTest}
         onChangeAgent={handleChangeAgent}
         onLoadScenario={handleLoadScenario}
         onSetAirflowMode={(m) => {
           if (m !== 'idle') setGasStatus(IDLE_GAS);
+          setPressureLab((cur) => ({ ...cur, active: false }));
           setAirflowMode(m);
         }}
         onStartGas={() => {

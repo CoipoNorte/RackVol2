@@ -6,10 +6,12 @@ import {
   Gauge,
   Info,
   SlidersHorizontal,
+  Wind,
 } from 'lucide-react';
 import { TrainingScenario } from '../../data/trainingData';
 import {
   AirflowMode,
+  DoorConfig,
   EnvironmentConfig,
   FanTestConfig,
   GasAgent,
@@ -20,16 +22,19 @@ import {
 import { cn } from '../../utils/cn';
 import { analyzeFanTestReadings } from '../../utils/fanTestAnalysis';
 import { computeAirProperties, computeFanTestResults } from '../../utils/physics';
+import { LabDirection, PressureLabState } from '../../utils/pressureLab';
 import { Modal } from '../Modal';
 import { AgentsTab } from '../simulator/AgentsTab';
 import { FlowAndHoldTab } from '../simulator/FlowAndHoldTab';
 import { LearnTab } from '../simulator/LearnTab';
 import { PreTestTab } from '../simulator/PreTestTab';
+import { PressureLabTab } from '../simulator/PressureLabTab';
 import { ReadingsTab } from '../simulator/ReadingsTab';
 
-export type SimulatorTab = 'fantest' | 'readings' | 'pretest' | 'agents' | 'learn';
+export type SimulatorTab = 'pressure' | 'fantest' | 'readings' | 'pretest' | 'agents' | 'learn';
 
 const SIMULATOR_TABS = [
+  { id: 'pressure' as const, label: 'Presiones', mobileLabel: 'Presión', icon: Wind },
   { id: 'fantest' as const, label: 'Aire y PRV', mobileLabel: 'Aire', icon: Gauge },
   { id: 'readings' as const, label: 'Ensayo Q-P', mobileLabel: 'Ensayo', icon: SlidersHorizontal },
   { id: 'pretest' as const, label: 'Pre-ensayo', mobileLabel: 'Pre', icon: ClipboardList },
@@ -47,6 +52,10 @@ interface SimulatorModalProps {
   gasAgent: GasAgent;
   fanTest: FanTestConfig;
   airflowMode: AirflowMode;
+  door: DoorConfig;
+  lab: PressureLabState;
+  onChangeLab: (patch: Partial<PressureLabState>) => void;
+  onShowLab3D: (direction: LabDirection) => void;
   onClose: () => void;
   onChangeFanTest: (next: FanTestConfig) => void;
   onChangeAgent: (agent: GasAgent) => void;
@@ -66,6 +75,10 @@ export const SimulatorModal: React.FC<SimulatorModalProps> = ({
   gasAgent,
   fanTest,
   airflowMode,
+  door,
+  lab,
+  onChangeLab,
+  onShowLab3D,
   onClose,
   onChangeFanTest,
   onChangeAgent,
@@ -119,7 +132,9 @@ export const SimulatorModal: React.FC<SimulatorModalProps> = ({
       open={open}
       onClose={onClose}
       title={
-        tab === 'fantest'
+        tab === 'pressure'
+          ? 'Laboratorio de Presiones'
+          : tab === 'fantest'
           ? 'Laboratorio de Flujo, Retención y PRV'
           : tab === 'readings'
             ? 'Protocolo y Curva Q-P (FanTestic)'
@@ -131,7 +146,9 @@ export const SimulatorModal: React.FC<SimulatorModalProps> = ({
       }
       subtitle="Simulación educativa de integridad de envolvente, gases inertes y halocarbonos"
       icon={
-        tab === 'fantest' ? (
+        tab === 'pressure' ? (
+          <Wind className="w-4.5 h-4.5 text-sky-600 dark:text-sky-400" />
+        ) : tab === 'fantest' ? (
           <Gauge className="w-4.5 h-4.5 text-teal-600 dark:text-teal-400" />
         ) : tab === 'readings' ? (
           <SlidersHorizontal className="w-4.5 h-4.5 text-sky-600 dark:text-sky-400" />
@@ -166,7 +183,7 @@ export const SimulatorModal: React.FC<SimulatorModalProps> = ({
         <div
           role="tablist"
           aria-label="Secciones del simulador"
-          className="grid grid-cols-5 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80"
+          className="grid grid-cols-6 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80"
         >
           {SIMULATOR_TABS.map((t, index) => {
             const Icon = t.icon;
@@ -209,6 +226,22 @@ export const SimulatorModal: React.FC<SimulatorModalProps> = ({
           tabIndex={-1}
           className="focus:outline-none"
         >
+
+        {tab === 'pressure' && (
+          <PressureLabTab
+            room={room}
+            door={door}
+            environment={environment}
+            metrics={metrics}
+            features={features}
+            gasAgent={gasAgent}
+            fanTest={fanTest}
+            ftRes={ftRes}
+            lab={lab}
+            onChangeLab={onChangeLab}
+            onShow3D={onShowLab3D}
+          />
+        )}
 
         {tab === 'fantest' && (
           <FlowAndHoldTab

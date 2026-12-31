@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import { RoomConfig, RoomFeaturesConfig } from '../../types/rackvol';
-import { RoomFeatureSummary } from '../../utils/roomFeatures';
+import { getLeakAnchor, RoomFeatureSummary } from '../../utils/roomFeatures';
 import { fmtNum } from '../../utils/calculations';
 
 export interface RoomStructureMeshes {
@@ -524,36 +524,7 @@ export function buildRoomStructure(
 
     for (const leak of features.leaks) {
       const radius = clampValue(0.045 + Math.sqrt(Math.max(0, leak.areaCm2)) * 0.0035, 0.045, 0.14);
-      let px = W / 2;
-      let py = floorY + clampValue(leak.height, 0.08, Math.max(0.08, H - 0.08));
-      let pz = L / 2;
-
-      if (leak.surface === 'wall' && leak.wall) {
-        const wallLen = wallLenFor(leak.wall, room);
-        const offMax = Math.max(0, wallLen / 2 - 0.05);
-        const u = wallLen / 2 + clampValue(leak.offset, -offMax, offMax);
-        const inset = 0.075;
-        if (leak.wall === 'north') {
-          px = u;
-          pz = inset;
-        } else if (leak.wall === 'south') {
-          px = u;
-          pz = L - inset;
-        } else if (leak.wall === 'west') {
-          px = inset;
-          pz = u;
-        } else {
-          px = W - inset;
-          pz = u;
-        }
-        py = floorY + clampValue(leak.height, 0.08, Math.max(0.08, summary.usableHeight - 0.08));
-      } else if (leak.surface === 'ceiling') {
-        px = W / 2 + clampValue(leak.offset, -(W / 2 - 0.08), W / 2 - 0.08);
-        py = ceilingY - 0.09;
-      } else {
-        px = W / 2 + clampValue(leak.offset, -(W / 2 - 0.08), W / 2 - 0.08);
-        py = floorY + 0.09;
-      }
+      const { x: px, y: py, z: pz } = getLeakAnchor(leak, room, summary);
 
       const marker = new THREE.Mesh(sphereGeo, leak.side === 'lower' ? lowerMat : upperMat);
       marker.position.set(px, py, pz);

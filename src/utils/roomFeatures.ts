@@ -1,6 +1,7 @@
 import {
   DoorConfig,
   HvacUnitSpec,
+  LeakSpec,
   ROOM_FEATURE_LIMITS,
   RoomConfig,
   RoomFeaturesConfig,
@@ -152,6 +153,45 @@ export function roomFeaturesSignature(features: RoomFeaturesConfig): string {
 
 export function wallLengthM(wall: WallSide, room: RoomConfig): number {
   return wall === 'north' || wall === 'south' ? room.width : room.length;
+}
+
+export interface LeakAnchor {
+  x: number;
+  y: number;
+  z: number;
+  /** Normal unitaria hacia el interior del recinto. */
+  inward: { x: number; y: number; z: number };
+}
+
+/** Punto 3D de una fuga sobre la cara interior de la envolvente. */
+export function getLeakAnchor(
+  leak: Pick<LeakSpec, 'surface' | 'wall' | 'offset' | 'height'>,
+  room: RoomConfig,
+  summary: Pick<RoomFeatureSummary, 'finishedFloorY' | 'ceilingBottomY' | 'usableHeight'>
+): LeakAnchor {
+  const W = room.width;
+  const L = room.length;
+  if (leak.surface === 'wall' && leak.wall) {
+    const wallLen = wallLengthM(leak.wall, room);
+    const offMax = Math.max(0, wallLen / 2 - 0.05);
+    const u = wallLen / 2 + clamp(leak.offset, -offMax, offMax);
+    const y = summary.finishedFloorY + clamp(leak.height, 0.08, Math.max(0.08, summary.usableHeight - 0.08));
+    const inset = 0.075;
+    switch (leak.wall) {
+      case 'north':
+        return { x: u, y, z: inset, inward: { x: 0, y: 0, z: 1 } };
+      case 'south':
+        return { x: u, y, z: L - inset, inward: { x: 0, y: 0, z: -1 } };
+      case 'west':
+        return { x: inset, y, z: u, inward: { x: 1, y: 0, z: 0 } };
+      case 'east':
+        return { x: W - inset, y, z: u, inward: { x: -1, y: 0, z: 0 } };
+    }
+  }
+  const x = W / 2 + clamp(leak.offset, -(W / 2 - 0.08), W / 2 - 0.08);
+  return leak.surface === 'ceiling'
+    ? { x, y: summary.ceilingBottomY - 0.09, z: L / 2, inward: { x: 0, y: -1, z: 0 } }
+    : { x, y: summary.finishedFloorY + 0.09, z: L / 2, inward: { x: 0, y: 1, z: 0 } };
 }
 
 /** Semiancho AABB de un equipo HVAC considerando su rotación alrededor de Y. */

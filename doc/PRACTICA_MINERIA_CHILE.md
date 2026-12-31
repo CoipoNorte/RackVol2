@@ -22,13 +22,15 @@ Ocho recintos **ficticios** para entrenar la preparación de un ensayo de integr
 1. **Delimita:** define qué paredes, plenums y puertas forman la envolvente.
 2. **Calcula:** compara volumen bruto, neto y protegido.
 3. **Inspecciona:** revisa cada fuga y decide sellar, cerrar o dejar en su estado normal.
-4. **Prepara:** completa el checklist de **Pre-ensayo** y revisa los escenarios A/B/C.
-5. **Simula:** genera lecturas DEMO y observa la curva Q–ΔP. Bórralas antes de ingresar datos reales.
-6. **Concluye:** anota qué falta confirmar en terreno y qué recomendarías corregir.
+4. **Experimenta:** en **Presiones**, sella las fugas una a una y anota cuáles bajan más el caudal y alargan la retención.
+5. **Prepara:** completa el checklist de **Pre-ensayo** y revisa los escenarios A/B/C.
+6. **Simula:** genera lecturas DEMO y observa la curva Q–ΔP. Bórralas antes de ingresar datos reales.
+7. **Concluye:** anota qué falta confirmar en terreno y qué recomendarías corregir.
 
 ## Cómo se usan los supuestos
 
-- Las áreas de fuga son inventario informativo: **no** calculan la fuga total. La retención inicial usa el perfil de fuga supuesto de la plantilla.
+- En la ficha y el pre-ensayo, las áreas de fuga son informativas: la retención usa el perfil de fuga supuesto de la plantilla.
+- En el **laboratorio de presiones** sí participan: cada fuga aporta caudal y lo que falta para la fuga total se muestra como fuga difusa.
 - La fracción inferior de fuga (`F`) sí parte del reparto inferior/superior de ese inventario.
 - Los cilindros dibujados ocupan volumen, pero no son un dimensionamiento.
 - El agente es un punto de partida; su idoneidad debe definirla el proyecto de extinción.

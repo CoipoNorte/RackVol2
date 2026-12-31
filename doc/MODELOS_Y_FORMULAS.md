@@ -166,3 +166,15 @@ Fórmula NFPA 2001 / ISO 14520: $S(T) = k_1 + k_2 \cdot t_C$ (`m³/kg`), $W = \f
 - **Banda de incertidumbre de screening (no estadística):** según `dataSource` de `computeFanTestResults()`: `manual-curve` ±12 %, `mixed-curve` ±20 %, `simulated-curve` ±25 % y `assumed-leak-profile` ±35 %. La curva esperada se genera en log-espacio (24 pasos, 4–100 Pa) con `Q_inf = Q·(1−b)` y `Q_sup = Q·(1+b)`.
 - **Viabilidad de screening:** `datos-insuficientes` si no hay hold; `revisar` si hold < meta o falla alivio estructural; `holgura` si hold ≥ 1,2× meta y (`pico ≤ 0,8× límite` o PRV instalada ≥ 1,1× requerida); en el resto `atencion`. Las etiquetas son de screening, nunca `PASS/FAIL`.
 - **Checklist y plan:** 12 ítems en grupos `preparacion`, `medicion` y `riesgo` con estados `ok | warn | fail | pending`; el plan de medición (`buildPreTestPlanText`) se exporta en `.txt` y se reutiliza en el informe HTML (sección 6) y en la guía/JSON del handoff.
+
+## Laboratorio de presiones (`src/utils/pressureLab.ts`)
+
+Modelo educativo que conecta el inventario de fugas con el caudal:
+
+- `k_cm² = k₁ / EqLA₁₀` y `Q_i = k_cm² · A_i · ΔPⁿ`: todas las fugas comparten `n` y su área se interpreta como EqLA₁₀.
+- **Fuga difusa** = `max(0, EqLA₁₀ total − Σ A_i)`. Con todo abierto, y si el inventario no supera la fuga total, `Q` coincide con `computeFanTestResults`.
+- Con curva de lecturas usable, la fuga medida manda: si el inventario la supera, sus áreas se escalan en proporción. Con perfil supuesto no se escala y el total pasa a ser la suma del inventario.
+- **Retención** con sellos: `computeFanTestResults` con `EqLA₁₀` = área abierta y `F` = fracción baja abierta (el modelo la acota a `0.15–0.50`). Con menos de 10 cm² devuelve `null`.
+- Magnitudes: `v = √(2ΔP/ρ)` (velocidad ideal), `F_puerta = ΔP · A`, columna de agua `ΔP / g` en mm.
+
+El estado (`PressureLabState`) es efímero: sellar no modifica el inventario, las lecturas ni la persistencia. En 3D, `RackVolScene.setAirflowLeaks()` reparte partículas, flechas y anillos según el caudal; sin inventario usa puntos representativos.

@@ -41,6 +41,7 @@ export type ActiveToolId =
   | 'fantest'
   | 'readings'
   | 'agents'
+  | 'pressure'
   | 'learn'
   | 'summary'
   | 'settings'
@@ -72,7 +73,7 @@ interface TopBarProps {
   onOpenLayout: () => void;
   onToggleAirflow: (mode: Exclude<AirflowMode, 'idle'>) => void;
   onToggleGas: () => void;
-  onOpenSimulator: (tab: 'fantest' | 'readings' | 'agents' | 'learn') => void;
+  onOpenSimulator: (tab: 'pressure' | 'fantest' | 'readings' | 'agents' | 'learn') => void;
   onOpenSummary: () => void;
   onToggleTheme: () => void;
   onOpenSettings: () => void;
@@ -722,6 +723,25 @@ export const TopBar: React.FC<TopBarProps> = ({
             style={{ backgroundColor: agentSpec.accentColor }}
             aria-hidden="true"
           />
+        </button>
+
+        <button
+          type="button"
+          onClick={(e) => {
+            revealIfEdge(e);
+            onOpenSimulator('pressure');
+          }}
+          onFocus={revealIfEdge}
+          aria-pressed={activeTool === 'pressure'}
+          className={cn(
+            pillBase,
+            'text-sky-900 bg-sky-50/90 hover:bg-sky-100 border-sky-200/90',
+            'dark:text-sky-200 dark:bg-sky-950/55 dark:hover:bg-sky-900/60 dark:border-sky-700/70',
+            activeTool === 'pressure' && activeRing
+          )}
+        >
+          <Wind className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+          <span>Presiones</span>
         </button>
 
         <button

@@ -19,8 +19,24 @@ interface LeakRing {
   phase: number;
   baseScale: number;
   isLower: boolean;
+  /** Tamaño ya dado por el caudal real; no se escala con F. */
+  fixedScale: boolean;
   normal: THREE.Vector3;
   basePos: THREE.Vector3;
+}
+
+/** Fuga real del recinto con su parte del caudal (0..1). */
+export interface AirflowLeak {
+  position: THREE.Vector3;
+  /** Normal hacia el interior. */
+  inward: THREE.Vector3;
+  share: number;
+}
+
+export interface AirflowLeakSet {
+  leaks: AirflowLeak[];
+  /** Parte del caudal que cruza por fuga difusa, sin ubicación conocida. */
+  diffuseShare: number;
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -42,6 +58,8 @@ export class AirflowSimulation {
   private paths: StreamPath[] = [];
   private chevrons: TravelingChevron[] = [];
   private leakRings: LeakRing[] = [];
+  /** Null: sin inventario, se usan puntos representativos. */
+  private leakSet: AirflowLeakSet | null = null;
   private fanPos = new THREE.Vector3();
   private fanOut = new THREE.Vector3(0, 0, 1);
 
@@ -227,10 +245,21 @@ export class AirflowSimulation {
 
   public setIntensity(targetPressurePa: number, elaCm2: number, lowerLeakageFraction = 0.5): void {
     // Escala entre 0.55 y 2.2 para reflejar visualmente ΔP y nivel de fugas (ELA)
-    const pFactor = Math.max(0.5, Math.min(1.6, targetPressurePa / 50));
+    if (targetPressurePa <= 0) {
+      // Sin ΔP no hay flujo: solo quedan las trayectorias quietas.
+      this.intensity = 0;
+      return;
+    }
+    const pFactor = Math.max(0.12, Math.min(1.6, targetPressurePa / 50));
     const elaFactor = Math.max(0.6, Math.min(1.5, Math.sqrt(elaCm2 / 260)));
     this.intensity = pFactor * elaFactor;
     this.lowerLeakageFraction = Math.max(0.15, Math.min(0.5, lowerLeakageFraction));
+  }
+
+  /** Usa las fugas inventariadas como trayectorias (null = puntos representativos). */
+  public setLeakSet(leakSet: AirflowLeakSet | null, room: RoomConfig): void {
+    this.leakSet = leakSet;
+    this.configure(room, this.fanPos.clone(), this.fanOut.clone());
   }
 
   public getMode(): AirflowMode {
@@ -264,7 +293,7 @@ export class AirflowSimulation {
     this.shellMesh.position.set(W / 2, H / 2, L / 2);
 
     // Puntos representativos de fuga típica en envolvente (esquinas superiores/inferiores y pasamuros)
-    const leakPoints: Array<{ pos: THREE.Vector3; normal: THREE.Vector3 }> = [
+    const genericPoints: Array<{ pos: THREE.Vector3; normal: THREE.Vector3 }> = [
       { pos: new THREE.Vector3(0.08, H - 0.25, 0.08), normal: new THREE.Vector3(1, 0, 1).normalize() },
       { pos: new THREE.Vector3(W - 0.08, H - 0.25, 0.08), normal: new THREE.Vector3(-1, 0, 1).normalize() },
       { pos: new THREE.Vector3(0.08, H - 0.25, L - 0.08), normal: new THREE.Vector3(1, 0, -1).normalize() },
@@ -280,7 +309,20 @@ export class AirflowSimulation {
     ];
 
     // Filtrar los puntos que queden justo encima del ventilador para que las curvas sean limpias
-    const filteredLeaks = leakPoints.filter((lp) => lp.pos.distanceTo(this.fanPos) > 1.35);
+    const clearPoints = genericPoints.filter((lp) => lp.pos.distanceTo(this.fanPos) > 1.35);
+    const generic = (points: typeof genericPoints, share: number) =>
+      points.map((p) => ({ ...p, share: share / Math.max(1, points.length), real: false }));
+    const filteredLeaks = this.leakSet
+      ? [
+          ...this.leakSet.leaks
+            .filter((l) => l.share > 0)
+            .map((l) => ({ pos: l.position, normal: l.inward, share: l.share, real: true })),
+          ...(this.leakSet.diffuseShare > 0.01
+            ? generic(clearPoints.filter((_, i) => i % 2 === 0), this.leakSet.diffuseShare)
+            : []),
+        ]
+      : generic(clearPoints, 1);
+    const pathShares: number[] = [];
 
     this.paths = [];
     const fanInside = this.fanPos.clone().addScaledVector(this.fanOut, -0.35);
@@ -292,8 +334,14 @@ export class AirflowSimulation {
       const midA = fanMidRoom.clone();
       midA.y = THREE.MathUtils.lerp(fanInside.y, lp.pos.y, 0.48) + (idx % 2 === 0 ? 0.35 : -0.15);
       const midB = lp.pos.clone().lerp(center, 0.35);
-      const curve = new THREE.CatmullRomCurve3([fanInside, midA, midB, lp.pos]);
+      const points = [fanInside, midA, midB, lp.pos];
+      if (lp.real) {
+        // Atravesar la envolvente: el chorro continúa al exterior (bajo el piso apenas se insinúa).
+        points.push(lp.pos.clone().addScaledVector(lp.normal, lp.normal.y > 0.5 ? -0.12 : -0.95));
+      }
+      const curve = new THREE.CatmullRomCurve3(points);
       this.paths.push({ curve, isExterior: false });
+      pathShares.push(lp.share);
 
       const pts = curve.getPoints(28);
       const geo = new THREE.BufferGeometry().setFromPoints(pts);
@@ -302,15 +350,17 @@ export class AirflowSimulation {
       line.renderOrder = 7;
       this.group.add(line);
 
-      // 2 flechas cónicas viajando por cada curva
-      for (let c = 0; c < 2; c++) {
+      // Flechas viajando por cada curva: más y mayores donde pasa más aire
+      const chevronCount = !this.leakSet ? 2 : lp.share >= 0.25 ? 3 : lp.share >= 0.1 ? 2 : 1;
+      for (let c = 0; c < chevronCount; c++) {
         const mesh = new THREE.Mesh(this.chevronGeo, this.chevronMat);
+        if (this.leakSet) mesh.scale.setScalar(Math.min(1.5, 0.55 + Math.sqrt(lp.share) * 1.3));
         mesh.renderOrder = 11;
         this.group.add(mesh);
         this.chevrons.push({
           mesh,
           curve,
-          offset: (c * 0.5 + idx * 0.13) % 1,
+          offset: (c / chevronCount + idx * 0.13) % 1,
           speedMul: 0.78 + (idx % 3) * 0.14,
           isExterior: false,
         });
@@ -325,7 +375,12 @@ export class AirflowSimulation {
       this.leakRings.push({
         mesh: ring,
         phase: idx * 0.55,
-        baseScale: lp.pos.y < 0.5 ? 0.9 : 1.05,
+        baseScale: this.leakSet
+          ? Math.min(2.2, 0.5 + Math.sqrt(lp.share) * 2.2)
+          : lp.pos.y < 0.5
+            ? 0.9
+            : 1.05,
+        fixedScale: this.leakSet !== null,
         isLower: lp.pos.y < H * 0.4,
         normal: lp.normal.clone(),
         basePos: lp.pos.clone(),
@@ -374,8 +429,25 @@ export class AirflowSimulation {
       return seed / 4294967296;
     };
     const pathLen = Math.max(1, this.paths.length);
+    // Con fugas reales, las partículas se reparten según el caudal de cada una.
+    const fanPaths = pathLen - pathShares.length;
+    const shareSum = pathShares.reduce((a, b) => a + b, 0);
+    const interiorCount = shareSum > 0 ? Math.floor(this.particleCount * 0.8) : 0;
+    let cursor = 0;
+    let cumulative = pathShares[0] ?? 0;
     for (let i = 0; i < this.particleCount; i++) {
-      this.particlePathIdx[i] = i % pathLen;
+      if (!this.leakSet) {
+        this.particlePathIdx[i] = i % pathLen;
+      } else if (i < interiorCount) {
+        const target = ((i + 0.5) / interiorCount) * shareSum;
+        while (cumulative < target && cursor < pathShares.length - 1) {
+          cursor += 1;
+          cumulative += pathShares[cursor];
+        }
+        this.particlePathIdx[i] = cursor;
+      } else {
+        this.particlePathIdx[i] = pathShares.length + (i % Math.max(1, fanPaths));
+      }
       this.particleMeta[i * 2 + 0] = rand();
       this.particleMeta[i * 2 + 1] = 0.65 + rand() * 0.75;
     }
@@ -427,7 +499,7 @@ export class AirflowSimulation {
     for (const lr of this.leakRings) {
       const raw = (this.time * 0.9 + lr.phase) % 1;
       const p = isPressurize ? raw : 1 - raw;
-      const fScale = lr.isLower ? lowerGain : upperGain;
+      const fScale = lr.fixedScale ? 1 : lr.isLower ? lowerGain : upperGain;
       const s = lr.baseScale * fScale * (0.62 + p * 0.92);
       lr.mesh.scale.setScalar(s);
       // Leve desplazamiento a lo largo de la normal para indicar dirección de fuga/infiltración

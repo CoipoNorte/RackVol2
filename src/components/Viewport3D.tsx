@@ -36,6 +36,7 @@ import {
 } from '../types/rackvol';
 import { fmtNum } from '../utils/calculations';
 import { cn } from '../utils/cn';
+import { LAB_MAX_PRESSURE_PA, PressureLabResult } from '../utils/pressureLab';
 import { FanTestResults } from '../utils/physics';
 
 export interface Viewport3DHandle {
@@ -70,6 +71,11 @@ interface Viewport3DProps {
   onToggleAnnotations: () => void;
   onStopAirflow: () => void;
   onOpenSimulator: () => void;
+  /** Resultado del laboratorio de presiones cuando es él quien mueve el aire en 3D. */
+  lab: PressureLabResult | null;
+  /** Reparto del caudal entre fugas; null = sin inventario. */
+  airflowLeaks: { shares: { id: string; share: number }[]; diffuseShare: number } | null;
+  onChangeLabPressure: (pressurePa: number) => void;
   onOpenHelp: () => void;
   onRackClick: (rackId: string) => void;
   onRackSelect: (rackId: string | null) => void;
@@ -113,6 +119,9 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
       onToggleAnnotations,
       onStopAirflow,
       onOpenSimulator,
+      lab,
+      airflowLeaks,
+      onChangeLabPressure,
       onOpenHelp,
       onRackClick,
       onRackSelect,
@@ -255,14 +264,23 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
       preferences.showObjects,
     ]);
 
+    const shownPressurePa = lab ? lab.pressurePa : targetPressurePa;
+    const shownElaCm2 = lab ? lab.openAreaCm2 : fanTestResults.elaCm2;
+    const sealedCount = lab ? lab.leaks.filter((l) => l.sealed).length : 0;
+
     useEffect(() => {
       sceneRef.current?.setAirflowIntensity(
-        targetPressurePa,
-        fanTestResults.elaCm2,
+        shownPressurePa,
+        shownElaCm2,
         lowerLeakageFraction
       );
       sceneRef.current?.setAirflowMode(airflowMode);
-    }, [airflowMode, targetPressurePa, fanTestResults.elaCm2, lowerLeakageFraction]);
+    }, [airflowMode, shownPressurePa, shownElaCm2, lowerLeakageFraction]);
+
+    // Va después de `syncState`: la escena ya conoce las fugas del proyecto actual.
+    useEffect(() => {
+      sceneRef.current?.setAirflowLeaks(airflowLeaks);
+    }, [airflowLeaks]);
 
     useEffect(() => {
       const spec = getGasAgentSpec(gasAgent);
@@ -448,7 +466,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
                   </span>
                   <span className="font-mono text-[11px] px-1.5 py-0.2 rounded bg-white/10">
                     {isPressurizing ? '+' : '-'}
-                    {Math.round(targetPressurePa)} Pa
+                    {Math.round(shownPressurePa)} Pa
                   </span>
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
@@ -469,27 +487,52 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
                   </button>
                 </div>
               </div>
-              <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10.5px] font-mono tabular-nums text-slate-200">
-                <span>Q: {fmtNum(fanTestResults.airflowM3h, 0)} m³/h</span>
-                <span>ACH₅₀: {fmtNum(fanTestResults.ach50, 1)}</span>
-                <span>ELA: {fmtNum(fanTestResults.elaCm2, 0)} cm²</span>
-                <span
-                  className={
-                    fanTestResults.holdTimeStatus !== 'estimated'
-                      ? 'text-amber-300 font-bold'
-                      : fanTestResults.aboveReferenceTime
-                        ? 'text-emerald-300 font-bold'
-                        : 'text-rose-300 font-bold'
-                  }
-                >
-                  HT~: {fanTestResults.estimatedHoldTimeMin === null ? '—' : fmtNum(fanTestResults.estimatedHoldTimeMin, 1)} min
-                </span>
-              </div>
-              <p className="mt-1 text-[10px] max-[419px]:text-[9px] text-slate-300 leading-snug hidden min-[380px]:block">
-                {isPressurizing
-                  ? 'El ventilador inyecta aire: los anillos ámbar indican dónde el aire escapa hacia afuera por juntas o pasamuros.'
-                  : 'El ventilador extrae aire: las flechas muestran el aire exterior infiltrándose por las fugas de la envolvente.'}
-              </p>
+              {lab ? (
+                <>
+                  <input
+                    type="range"
+                    className="rv-range mt-2"
+                    aria-label="Presión del laboratorio (Pa)"
+                    min={0}
+                    max={LAB_MAX_PRESSURE_PA}
+                    step={1}
+                    value={lab.pressurePa}
+                    onChange={(e) => onChangeLabPressure(Number(e.target.value))}
+                  />
+                  <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10.5px] font-mono tabular-nums text-slate-200">
+                    <span>Q: {fmtNum(lab.totalFlowM3h, 0)} m³/h</span>
+                    <span>Fuga abierta: {fmtNum(lab.openAreaCm2, 0)} cm²</span>
+                    {sealedCount > 0 && <span className="text-emerald-300">Selladas: {sealedCount}</span>}
+                  </div>
+                  <p className="mt-1 text-[10px] text-slate-300 leading-snug hidden min-[380px]:block">
+                    Mueve la presión y mira cómo cambia el aire. Pulsa «Ajustar» para sellar o abrir fugas.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10.5px] font-mono tabular-nums text-slate-200">
+                    <span>Q: {fmtNum(fanTestResults.airflowM3h, 0)} m³/h</span>
+                    <span>ACH₅₀: {fmtNum(fanTestResults.ach50, 1)}</span>
+                    <span>ELA: {fmtNum(fanTestResults.elaCm2, 0)} cm²</span>
+                    <span
+                      className={
+                        fanTestResults.holdTimeStatus !== 'estimated'
+                          ? 'text-amber-300 font-bold'
+                          : fanTestResults.aboveReferenceTime
+                            ? 'text-emerald-300 font-bold'
+                            : 'text-rose-300 font-bold'
+                      }
+                    >
+                      HT~: {fanTestResults.estimatedHoldTimeMin === null ? '—' : fmtNum(fanTestResults.estimatedHoldTimeMin, 1)} min
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[10px] max-[419px]:text-[9px] text-slate-300 leading-snug hidden min-[380px]:block">
+                    {isPressurizing
+                      ? 'El ventilador inyecta aire: los anillos ámbar indican dónde el aire escapa hacia afuera por juntas o pasamuros.'
+                      : 'El ventilador extrae aire: las flechas muestran el aire exterior infiltrándose por las fugas de la envolvente.'}
+                  </p>
+                </>
+              )}
             </div>
           </div>
         )}

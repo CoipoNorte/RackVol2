@@ -59,8 +59,16 @@ import {
 } from '../src/utils/fantestic';
 import { computeFanTestResults } from '../src/utils/physics';
 import {
+  buildLabExperiments,
+  computeLabHoldMinutes,
+  computePressureFeel,
+  computePressureLab,
+  explainPressureLab,
+} from '../src/utils/pressureLab';
+import {
   adjustOpeningsToDoor,
   computeRoomFeatureSummary,
+  getLeakAnchor,
   windowOverlapsDoor,
 } from '../src/utils/roomFeatures';
 import {
@@ -1808,4 +1816,78 @@ test('plantillas de minería chilena: supuestos etiquetados, equipos despejados 
   const first = createWorkspaceFromTemplate('mine-ccm');
   first.features.leaks[0].areaCm2 = 9999;
   assert.notEqual(createWorkspaceFromTemplate('mine-ccm').features.leaks[0].areaCm2, 9999);
+});
+
+test('laboratorio de presiones: reparto por fuga, sellado, mediciones y predicciones', () => {
+  const ws = createWorkspaceFromTemplate('mine-ccm');
+  const leaks = ws.features.leaks;
+  const metrics = computeRoomMetrics(ws.room, ws.racks, ws.features, ws.objects);
+  const base = computeFanTestResults(ws.room, metrics, ws.environment, ws.fanTest, ws.gasAgent);
+  const lab = computePressureLab(leaks, base, 50, []);
+
+  // Todo abierto coincide con el cálculo general y las partes suman el total.
+  near(lab.totalFlowM3h, base.airflow50M3h, 1e-6);
+  near(lab.leaks.reduce((s, l) => s + l.flowM3h, lab.diffuseFlowM3h), lab.totalFlowM3h, 1e-6);
+  near(lab.leaks.reduce((s, l) => s + l.share, lab.diffuseShare), 1, 1e-9);
+
+  // Duplicar ΔP multiplica por 2^n; a 0 Pa no hay flujo.
+  near(lab.totalFlowM3h / computePressureLab(leaks, base, 25, []).totalFlowM3h, 2 ** base.leakExponent, 1e-9);
+  const still = computePressureLab(leaks, base, 0, []);
+  assert.equal(still.totalFlowM3h, 0);
+  assert.match(explainPressureLab(still, 'pressurize'), /no hay flujo/);
+
+  // Sellar resta solo ese caudal, no altera las demás fugas y alarga la retención.
+  const sealed = computePressureLab(leaks, base, 50, ['leak-1', 'inexistente']);
+  near(sealed.totalFlowM3h, lab.totalFlowM3h - lab.leaks[0].flowM3h, 1e-6);
+  near(sealed.leaks[1].flowM3h, lab.leaks[1].flowM3h, 1e-9);
+  assert.equal(sealed.leaks[0].flowM3h, 0);
+  const hold = (r: typeof lab) =>
+    computeLabHoldMinutes(r, ws.room, metrics, ws.environment, ws.fanTest, ws.gasAgent);
+  assert.ok(hold(sealed)! > hold(lab)!);
+
+  // Con lecturas, la fuga medida manda sobre un inventario mayor.
+  const measured = computePressureLab(
+    leaks,
+    { ...base, elaCm2: 100, dataSource: 'manual-curve' },
+    50,
+    []
+  );
+  assert.equal(measured.scaledToMeasurement, true);
+  near(measured.allOpenAreaCm2, 100, 1e-9);
+
+  // Sin inventario todo es difuso; sin área abierta no hay retención calculable ni NaN.
+  const none = computePressureLab([], base, 50, []);
+  near(none.diffuseShare, 1, 1e-9);
+  assert.equal(buildLabExperiments([], base, 'pressurize').length, 2);
+  const shut = computePressureLab(leaks, { ...base, elaCm2: 100 }, 50, leaks.map((l) => l.id));
+  assert.equal(shut.openAreaCm2, 0);
+  assert.equal(shut.totalFlowM3h, 0);
+  assert.equal(hold(shut), null);
+  assert.doesNotMatch(explainPressureLab(shut, 'pressurize'), /NaN/);
+
+  // Magnitudes físicas: 50 Pa sobre 2,1 m² = 105 N; en altura el chorro es más rápido.
+  const feel = computePressureFeel(50, 2.1, ws.environment);
+  near(feel.doorForceN, 105, 1e-9);
+  near(feel.waterColumnMm, 5.1, 0.01);
+  assert.ok(feel.jetSpeedMs > computePressureFeel(50, 2.1, { ...ws.environment, elevationMsnm: 0 }).jetSpeedMs);
+
+  for (const e of buildLabExperiments(leaks, base, 'pressurize')) {
+    assert.ok(e.options[e.correctIndex]);
+    assert.equal(new Set(e.options).size, e.options.length);
+    assert.doesNotMatch(e.explanation, /NaN|undefined/);
+  }
+
+  // Las normales apuntan hacia adentro y el ancla queda dentro del recinto.
+  for (const template of ROOM_TEMPLATES.filter((t) => t.group === 'mineria-cl')) {
+    const w = createWorkspaceFromTemplate(template.id);
+    const summary = computeRoomFeatureSummary(w.room, w.features);
+    for (const l of w.features.leaks) {
+      const a = getLeakAnchor(l, w.room, summary);
+      const inside = (d: number) => {
+        const [x, y, z] = [a.x + a.inward.x * d, a.y + a.inward.y * d, a.z + a.inward.z * d];
+        return x >= 0 && x <= w.room.width && z >= 0 && z <= w.room.length && y >= summary.finishedFloorY && y <= summary.ceilingBottomY;
+      };
+      assert.ok(inside(0) && inside(0.3) && !inside(-0.3), `${template.id}: ${l.label}`);
+    }
+  }
 });

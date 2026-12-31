@@ -26,8 +26,8 @@ import {
   computeObjectPlacementGuides,
   resolveObjectDragPosition,
 } from '../utils/objectGeometry';
-import { computeRoomFeatureSummary, RoomFeatureSummary } from '../utils/roomFeatures';
-import { AirflowSimulation } from './builders/airflowSim';
+import { computeRoomFeatureSummary, getLeakAnchor, RoomFeatureSummary } from '../utils/roomFeatures';
+import { AirflowLeakSet, AirflowSimulation } from './builders/airflowSim';
 import {
   buildRoomAnnotations,
   buildTallestRackAnnotation,
@@ -167,6 +167,10 @@ export class RackVolScene {
   private gasSim: InertGasSimulation;
   private airflowSim: AirflowSimulation;
   private airflowMode: AirflowMode = 'idle';
+  private airflowLeakFlow: {
+    shares: { id: string; share: number }[];
+    diffuseShare: number;
+  } | null = null;
 
   // Apariencia / Tema
   private theme: ThemeMode = 'light';
@@ -683,6 +687,12 @@ export class RackVolScene {
       this.callbacks.onGasStatus(done);
     }
     this.airflowSim.setMode(mode);
+    this.syncAirflowLabels();
+  }
+
+  /** Con aire en movimiento, las etiquetas de equipos taparían las trayectorias. */
+  private syncAirflowLabels(): void {
+    this.labelRenderer.domElement.classList.toggle('rv-airflow-on', this.airflowMode !== 'idle');
   }
 
   public setAirflowIntensity(
@@ -693,10 +703,44 @@ export class RackVolScene {
     this.airflowSim.setIntensity(targetPressurePa, elaCm2, lowerLeakageFraction);
   }
 
+  /**
+   * Reparte el flujo 3D entre las fugas inventariadas según su parte del caudal.
+   * `null` recupera los puntos de fuga representativos.
+   */
+  public setAirflowLeaks(
+    flow: { shares: { id: string; share: number }[]; diffuseShare: number } | null
+  ): void {
+    this.airflowLeakFlow = flow;
+    this.airflowSim.setLeakSet(this.resolveAirflowLeaks(), this.room);
+  }
+
+  private resolveAirflowLeaks(): AirflowLeakSet | null {
+    const flow = this.airflowLeakFlow;
+    if (!flow) return null;
+    const summary = this.structureSummary ?? computeRoomFeatureSummary(this.room, this.features);
+    const byId = new Map(this.features.leaks.map((l) => [l.id, l]));
+    return {
+      diffuseShare: flow.diffuseShare,
+      leaks: flow.shares.flatMap(({ id, share }) => {
+        const leak = byId.get(id);
+        if (!leak) return [];
+        const a = getLeakAnchor(leak, this.room, summary);
+        return [
+          {
+            position: new THREE.Vector3(a.x, a.y, a.z),
+            inward: new THREE.Vector3(a.inward.x, a.inward.y, a.inward.z),
+            share,
+          },
+        ];
+      }),
+    };
+  }
+
   public startGasSimulation(): GasSimStatus {
     if (this.airflowMode !== 'idle') {
       this.airflowMode = 'idle';
       this.airflowSim.setMode('idle');
+      this.syncAirflowLabels();
     }
     return this.gasSim.start();
   }
@@ -1139,6 +1183,7 @@ export class RackVolScene {
     // 8. Reconfigurar simulación de gas inerte y flujo de aire Fan Test
     this.gasSim.configure(this.room, nozzlePositions);
     this.airflowSim.configure(this.room, this.doorRig.fanWorldPos, this.doorRig.fanOutNormal);
+    if (this.airflowLeakFlow) this.airflowSim.setLeakSet(this.resolveAirflowLeaks(), this.room);
 
     // 9. Anotaciones del recinto (ejes X/Y/Z, cotas, H. protegida, puntos cardinales alejados)
     this.roomAnnotations = buildRoomAnnotations(
