@@ -3,6 +3,7 @@ import {
   Award,
   BookOpen,
   CheckCircle2,
+  ClipboardCheck,
   FlaskConical,
   Play,
   RotateCcw,
@@ -16,17 +17,19 @@ import {
   TrainingScenario,
 } from '../../data/trainingData';
 import { cn } from '../../utils/cn';
+import { GuidedTestTab, GuidedTestTabProps } from './GuidedTestTab';
 
-type LearnSubTab = 'cases' | 'quiz' | 'glossary';
+type LearnSubTab = 'guided' | 'cases' | 'quiz' | 'glossary';
 
 const QUIZ_STORAGE_KEY = 'rackvol_quiz_best_v1';
 
 interface LearnTabProps {
   onLoadScenario: (scenario: TrainingScenario) => void;
+  guided: GuidedTestTabProps;
 }
 
-export const LearnTab: React.FC<LearnTabProps> = ({ onLoadScenario }) => {
-  const [sub, setSub] = useState<LearnSubTab>('cases');
+export const LearnTab: React.FC<LearnTabProps> = ({ onLoadScenario, guided }) => {
+  const [sub, setSub] = useState<LearnSubTab>('guided');
   const [qIdx, setQIdx] = useState(0);
   const [answers, setAnswers] = useState<Record<string, number>>({});
   const [glossaryQuery, setGlossaryQuery] = useState('');
@@ -85,8 +88,9 @@ export const LearnTab: React.FC<LearnTabProps> = ({ onLoadScenario }) => {
   return (
     <div className="space-y-3">
       {/* Sub-navegación compacta */}
-      <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80">
         {[
+          { id: 'guided' as const, label: 'Ensayo guiado', icon: ClipboardCheck },
           { id: 'cases' as const, label: `Casos prácticos (${TRAINING_SCENARIOS.length})`, icon: FlaskConical },
           { id: 'quiz' as const, label: `Diagnóstico (${QUIZ_QUESTIONS.length})`, icon: Award },
           { id: 'glossary' as const, label: 'Glosario técnico', icon: BookOpen },
@@ -110,6 +114,8 @@ export const LearnTab: React.FC<LearnTabProps> = ({ onLoadScenario }) => {
           );
         })}
       </div>
+
+      {sub === 'guided' && <GuidedTestTab {...guided} />}
 
       {/* === SUB 1: CASOS PRÁCTICOS GUIADOS === */}
       {sub === 'cases' && (

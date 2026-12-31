@@ -224,6 +224,37 @@ export function clampHvacUnitToRoom(unit: HvacUnitSpec, room: RoomConfig): HvacU
   };
 }
 
+/** Holgura entre el dintel de la puerta y la losa o el cielo falso (m). */
+const DOOR_TOP_GAP = 0.05;
+
+export interface FittedDoor {
+  /** Puerta con el alto que realmente cabe; `height` se mide desde el piso terminado. */
+  door: DoorConfig;
+  /** Altura del umbral sobre la losa (m): sube con el piso falso. */
+  floorY: number;
+  /** El alto configurado no cabe y se acortó. */
+  shortened: boolean;
+}
+
+/**
+ * Ajusta la puerta al espacio entre piso terminado y cielo falso. Es un valor derivado: no se
+ * guarda, así que al quitar el piso o el cielo la puerta recupera el alto configurado.
+ */
+export function fitDoorToRoom(
+  door: DoorConfig,
+  room: RoomConfig,
+  features: RoomFeaturesConfig
+): FittedDoor {
+  const summary = computeRoomFeatureSummary(room, features);
+  const available = Math.max(0.4, Math.floor((summary.usableHeight - DOOR_TOP_GAP) * 100 + 1e-6) / 100);
+  const shortened = door.height > available + 1e-6;
+  return {
+    door: shortened ? { ...door, height: available } : door,
+    floorY: summary.finishedFloorY,
+    shortened,
+  };
+}
+
 /**
  * Indica si una ventana pisa el vano de la puerta (misma pared, solape horizontal
  * y vertical). `margin` añade un despeje mínimo en metros.

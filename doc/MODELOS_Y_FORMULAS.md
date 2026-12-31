@@ -192,3 +192,18 @@ Modelo educativo cuasi-estático de flotabilidad, independiente de `computeHoldT
 - `V` es el volumen neto (sin plenums en el modo por capas) y `H` la altura útil, igual que el modelo general. Las áreas vienen de `computePressureLab()` y la fuga difusa se reparte en 8 puntos parejos en altura.
 - **Diferencia con el modelo general:** este ubica toda la fuga en piso y techo (peor caso); por eso suele dar menos tiempo. La interfaz muestra ambos y recomienda decidir con el menor.
 - No incluye viento, enfriamiento, difusión ni CFD. Alturas y sellos de prueba son efímeros.
+
+## Ensayo guiado con falla oculta (`src/utils/guidedTest.ts`)
+
+Lecturas sintéticas (`source: 'simulated'`), efímeras y reproducibles por semilla. Parten de la curva real `Q = k·ΔPⁿ` de la sala (±6 %) y se analizan con `analyzeFanTestReadings()`:
+
+| Falla | Alteración |
+|---|---|
+| Damper abierto | Suma `Q_d ∝ ΔP^0,5`, con 0,8–1,1 veces el caudal propio a 10 Pa. |
+| Viento | Error de presión de ±4–6,5 Pa por punto; línea base con ráfagas. |
+| Puerta o panel | Al presurizar suma 50–70 % a 30 Pa, creciente con la presión; 3 % al despresurizar. |
+| Clima encendido | Inyecta `Q₀ = k·P₀ⁿ` con `P₀` de 6–8 Pa: `Q₊ = k(P₀+ΔP)ⁿ − Q₀`, `Q₋ = k(ΔP−P₀)ⁿ + Q₀`. |
+| Manguera con fuga | El manómetro indica 42–52 % de la presión real. |
+| Anillo mal configurado | Indica 42–55 % del caudal real. |
+
+Son magnitudes didácticas, elegidas para que cada huella sea reconocible; no provienen de mediciones. Se usan cinco puntos por sentido también en NFPA porque con dos el ajuste siempre es perfecto. El avance se guarda en `localStorage` (`rackvol_guided_test_v1`), fuera de `WorkspaceState`.

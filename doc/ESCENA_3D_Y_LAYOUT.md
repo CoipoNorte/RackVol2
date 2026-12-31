@@ -90,3 +90,7 @@ Generación 100 % procedural sin assets externos (esencial para `vite-plugin-sin
 - **Arrastre (`resolveObjectDragPosition`):** snap configurable (`snapStepM`, desactivable con `Alt`), recorte a paredes (`clampRectToRoom`), deslizamiento independiente en X/Z si el destino choca y acercamiento binario al borde del obstáculo para no penetrarlo; devuelve `blocked` para el HUD.
 - **Guías (`computeObjectPlacementGuides`):** reutiliza `computeRectPlacementGuides` (centro de sala, paredes y bordes de otros objetos/racks) con imán suave solo si la posición sigue siendo válida.
 - **Selección en escena:** clic corto selecciona (sin abrir modal), doble clic o `Enter` abre `ObjectEditModal`; `setHighlight` pinta marco de aristas y huella en azul (seleccionado), celeste (hover) o rojo (bloqueado por colisión). Un segundo dedo en móvil cancela el arrastre y devuelve el control a `OrbitControls`.
+
+## Puerta con piso o cielo falso
+
+`fitDoorToRoom()` (`src/utils/roomFeatures.ts`) deriva la puerta visible: el umbral sube al piso terminado y el alto se acorta para dejar 5 cm bajo el cielo falso o la losa. `state.door.height` conserva el alto configurado, medido desde el piso terminado, y se recupera al quitar las capas. La escena, los reportes y el despeje de ventanas y fugas usan la puerta ajustada; `DoorModal` edita la configurada. Con piso falso, `buildBlowerDoor()` agrega una tarima exterior, y bajo 1,5 m de vano comprime el equipo en altura.

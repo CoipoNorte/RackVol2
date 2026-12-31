@@ -73,7 +73,7 @@ import {
   createPressureLabState,
   PressureLabState,
 } from './utils/pressureLab';
-import { adjustOpeningsToDoor } from './utils/roomFeatures';
+import { adjustOpeningsToDoor, fitDoorToRoom } from './utils/roomFeatures';
 import {
   findFreeObjectSpot,
   findNearestValidObjectPlacement,
@@ -347,7 +347,12 @@ export function App() {
         const nextDoor = clampDoorToRoom(prev.door, nextRoom);
         const fitted = fitRacksToRoom(prev.racks, nextRoom, nextDoor);
         const fittedObjects = fitObjectsToRoom(prev.objects, nextRoom);
-        const safeFeatures = adjustOpeningsToDoor(nextFeatures, nextRoom, nextDoor);
+        const before = fitDoorToRoom(prev.door, prev.room, prev.features);
+        const fittedDoor = fitDoorToRoom(nextDoor, nextRoom, nextFeatures);
+        const safeFeatures = adjustOpeningsToDoor(nextFeatures, nextRoom, fittedDoor.door);
+        const doorMoved =
+          Math.abs(before.floorY - fittedDoor.floorY) > 0.005 ||
+          Math.abs(before.door.height - fittedDoor.door.height) > 0.005;
         if (fitted.overflowCount > 0) {
           showToast(
             `Recinto guardado. ${fitted.overflowCount} rack(s) requieren revisar espacio o medidas.`,
@@ -359,6 +364,13 @@ export function App() {
           if (fittedObjects.adjustedCount > 0) parts.push(`${fittedObjects.adjustedCount} objeto(s)`);
           showToast(
             `Recinto guardado y ${parts.join(' + ')} reacomodados al nuevo tamaño.`,
+            'info'
+          );
+        } else if (doorMoved) {
+          showToast(
+            `Recinto guardado. Puerta ajustada: ${fmtNum(fittedDoor.door.height)} m de alto${
+              fittedDoor.floorY > 0 ? `, a ${fmtNum(fittedDoor.floorY)} m sobre la losa` : ''
+            }.`,
             'info'
           );
         } else {
@@ -408,7 +420,11 @@ export function App() {
   const handleDoorChange = useCallback((nextDoor: DoorConfig) => {
     setWorkspace((prev) => {
       const door = clampDoorToRoom(nextDoor, prev.room);
-      const features = adjustOpeningsToDoor(prev.features, prev.room, door);
+      const features = adjustOpeningsToDoor(
+        prev.features,
+        prev.room,
+        fitDoorToRoom(door, prev.room, prev.features).door
+      );
       if (features !== prev.features) {
         showToast('Se despejaron ventanas o fugas que coincidían con la puerta.', 'info');
       }
@@ -1428,6 +1444,7 @@ export function App() {
         open={activeModal?.type === 'door'}
         door={workspace.door}
         room={workspace.room}
+        features={workspace.features}
         onClose={() => setActiveModal(null)}
         onChange={handleDoorChange}
       />
@@ -1503,7 +1520,7 @@ export function App() {
         gasAgent={workspace.gasAgent}
         fanTest={workspace.fanTest}
         airflowMode={airflowMode}
-        door={workspace.door}
+        door={fitDoorToRoom(workspace.door, workspace.room, workspace.features).door}
         racks={workspace.racks}
         objects={workspace.objects}
         lab={pressureLab}

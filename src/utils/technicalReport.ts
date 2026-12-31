@@ -13,7 +13,7 @@ import {
   fmtNum,
 } from './calculations';
 import { computeObjectDisplacedVolume } from './objectGeometry';
-import { computeRoomFeatureSummary } from './roomFeatures';
+import { computeRoomFeatureSummary, fitDoorToRoom } from './roomFeatures';
 import { computeFanTestResults } from './physics';
 import { computeVentingEstimate, solveMaxAllowableEla10 } from './ventingModel';
 import { buildPreTestAssessment, preTestInputFromState } from './preTest';
@@ -119,7 +119,8 @@ export function buildTechnicalReportHtml(
   providedMetrics?: RoomMetrics,
   now = new Date()
 ): string {
-  const { room, environment, door, racks, gasAgent, project, features, fanTest } = state;
+  const { room, environment, racks, gasAgent, project, features, fanTest } = state;
+  const { door } = fitDoorToRoom(state.door, room, state.features);
   const objects = state.objects ?? [];
   const metrics = providedMetrics ?? computeRoomMetrics(room, racks, features, objects);
   const featureSummary = computeRoomFeatureSummary(room, features);

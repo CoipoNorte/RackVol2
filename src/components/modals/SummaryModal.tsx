@@ -28,7 +28,7 @@ import {
 } from '../../utils/fantestic';
 import { computeFanTestResults } from '../../utils/physics';
 import { computeVentingEstimate, solveMaxAllowableEla10 } from '../../utils/ventingModel';
-import { computeRoomFeatureSummary } from '../../utils/roomFeatures';
+import { computeRoomFeatureSummary, fitDoorToRoom } from '../../utils/roomFeatures';
 import {
   buildTechnicalReportHtml,
   technicalReportFileName,
@@ -55,7 +55,8 @@ export const SummaryModal: React.FC<SummaryModalProps> = ({
   onChangeProject,
   onNotify,
 }) => {
-  const { room, environment, door, racks, gasAgent, project, features } = state;
+  const { room, environment, racks, gasAgent, project, features } = state;
+  const { door } = fitDoorToRoom(state.door, room, state.features);
   const objects = state.objects ?? [];
   const featureSummary = computeRoomFeatureSummary(room, features);
   const spec = getGasAgentSpec(gasAgent);

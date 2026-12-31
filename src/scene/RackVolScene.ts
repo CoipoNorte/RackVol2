@@ -26,7 +26,12 @@ import {
   computeObjectPlacementGuides,
   resolveObjectDragPosition,
 } from '../utils/objectGeometry';
-import { computeRoomFeatureSummary, getLeakAnchor, RoomFeatureSummary } from '../utils/roomFeatures';
+import {
+  computeRoomFeatureSummary,
+  fitDoorToRoom,
+  getLeakAnchor,
+  RoomFeatureSummary,
+} from '../utils/roomFeatures';
 import { AirflowLeakSet, AirflowSimulation } from './builders/airflowSim';
 import {
   buildRoomAnnotations,
@@ -471,10 +476,11 @@ export class RackVolScene {
   ): void {
     const prevRoom = this.room;
     this.room = { ...room };
-    this.door = clampDoorToRoom(door, room);
     if (features) {
       this.features = features;
     }
+    // El vano se acomoda entre el piso terminado y el cielo falso
+    this.door = fitDoorToRoom(clampDoorToRoom(door, room), room, this.features).door;
     this.structureSummary = computeRoomFeatureSummary(this.room, this.features);
     this.floorPlane.constant = -this.structureSummary.finishedFloorY;
     this.racks = racks;
@@ -493,6 +499,8 @@ export class RackVolScene {
       this.door.offset.toFixed(3),
       this.door.width.toFixed(3),
       this.door.height.toFixed(3),
+      this.structureSummary.finishedFloorY.toFixed(3),
+      this.structureSummary.effectiveProtectedHeight.toFixed(3),
     ].join('|');
 
     const roomGeometryChanged = nextRoomSig !== this.roomSig;
@@ -990,11 +998,13 @@ export class RackVolScene {
       const doorCenter = wallLen / 2 + this.door.offset;
       const d0 = doorCenter - this.door.width / 2;
       const d1 = doorCenter + this.door.width / 2;
+      const doorTop = floorY + this.door.height;
 
       if (hasDoor) {
         placeSegment(0, d0, 0, H);
         placeSegment(d1, wallLen, 0, H);
-        placeSegment(d0, d1, this.door.height, H);
+        placeSegment(d0, d1, 0, floorY);
+        placeSegment(d0, d1, doorTop, H);
       } else {
         placeSegment(0, wallLen, 0, H);
       }
@@ -1054,8 +1064,8 @@ export class RackVolScene {
       if (hasDoor) {
         placeProtSeg(inset, d0, floorY + 0.01, protTop);
         placeProtSeg(d1, wallLen - inset, floorY + 0.01, protTop);
-        if (protTop > this.door.height + 0.02) {
-          placeProtSeg(d0, d1, Math.max(floorY + 0.01, this.door.height), protTop);
+        if (protTop > doorTop + 0.02) {
+          placeProtSeg(d0, d1, doorTop, protTop);
         }
       } else {
         placeProtSeg(inset, wallLen - inset, floorY + 0.01, protTop);
@@ -1177,7 +1187,7 @@ export class RackVolScene {
     this.studioGrid.visible = this.showGrid;
 
     // 7. Puerta y equipo Fan Test (tela alumínica roja + ventilador amarillo)
-    this.doorRig = buildBlowerDoor(this.door, this.room, this.clothTex);
+    this.doorRig = buildBlowerDoor(this.door, floorY, this.room, this.clothTex);
     this.scene.add(this.doorRig.group);
 
     // 8. Reconfigurar simulación de gas inerte y flujo de aire Fan Test

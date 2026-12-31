@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { DoorConfig, RoomConfig } from '../../types/rackvol';
-import { clampDoorToRoom } from '../../utils/rackLayout';
 import { BlowerClothTextures } from '../textures';
 
 export interface BlowerDoorRig {
@@ -18,13 +17,17 @@ export interface BlowerDoorRig {
  * ventilador axial amarillo en la parte inferior con aspas giratorias, rejillas y manómetro.
  */
 export function buildBlowerDoor(
-  rawDoor: DoorConfig,
+  /** Puerta ya ajustada al espacio libre (`fitDoorToRoom`). */
+  door: DoorConfig,
+  /** Altura del umbral: piso terminado sobre la losa (m). */
+  floorY: number,
   room: RoomConfig,
   clothTextures: BlowerClothTextures
 ): BlowerDoorRig {
-  const door = clampDoorToRoom(rawDoor, room);
   const w = door.width;
-  const h = door.height;
+  // El equipo no se puede dibujar en menos de 1,5 m: si el vano es menor se comprime en altura.
+  const h = Math.max(1.5, door.height);
+  const scaleY = door.height / h;
 
   const group = new THREE.Group();
   group.name = 'blower-door';
@@ -345,6 +348,15 @@ export function buildBlowerDoor(
   borderLine.userData.ignoreRaycast = true;
   group.add(borderLine);
 
+  // Con piso falso la puerta queda en alto: una tarima exterior evita que parezca flotar
+  if (floorY > 0.02) {
+    const stepH = floorY / scaleY;
+    const step = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w + 0.3, stepH, 0.9)), jambMat);
+    step.position.set(0, -stepH / 2, 0.45 + jambD / 2);
+    step.receiveShadow = true;
+    group.add(step);
+  }
+
   // Marcar todos los meshes interactivos como puerta
   group.traverse((obj) => {
     if (!obj.userData.ignoreRaycast) {
@@ -379,11 +391,12 @@ export function buildBlowerDoor(
       break;
   }
 
-  group.position.set(px, 0, pz);
+  group.position.set(px, floorY, pz);
+  group.scale.y = scaleY;
   group.rotation.y = rotY;
 
-  const tagAnchor = new THREE.Vector3(px, h + 0.28, pz);
-  const fanWorldPos = new THREE.Vector3(px, fanY, pz);
+  const tagAnchor = new THREE.Vector3(px, floorY + door.height + 0.28, pz);
+  const fanWorldPos = new THREE.Vector3(px, floorY + fanY * scaleY, pz);
   const fanOutNormal = new THREE.Vector3(Math.sin(rotY), 0, Math.cos(rotY)).normalize();
 
   return {

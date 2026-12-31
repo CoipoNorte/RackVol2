@@ -1,22 +1,24 @@
 import React, { useEffect, useState } from 'react';
 import { DoorOpen, Fan } from 'lucide-react';
-import { DoorConfig, RoomConfig, WALL_META, WallSide } from '../../types/rackvol';
+import { DoorConfig, RoomConfig, RoomFeaturesConfig, WALL_META, WallSide } from '../../types/rackvol';
 import { fmtNum, roundTo } from '../../utils/calculations';
 import { cn } from '../../utils/cn';
 import { clampDoorToRoom, getDoorMaxOffset, getWallLength } from '../../utils/rackLayout';
+import { fitDoorToRoom } from '../../utils/roomFeatures';
 import { Modal } from '../Modal';
 
 interface DoorModalProps {
   open: boolean;
   door: DoorConfig;
   room: RoomConfig;
+  features: RoomFeaturesConfig;
   onClose: () => void;
   onChange: (door: DoorConfig) => void;
 }
 
 const WALL_ORDER: WallSide[] = ['north', 'south', 'east', 'west'];
 
-export const DoorModal: React.FC<DoorModalProps> = ({ open, door, room, onClose, onChange }) => {
+export const DoorModal: React.FC<DoorModalProps> = ({ open, door, room, features, onClose, onChange }) => {
   const [draft, setDraft] = useState<DoorConfig>(door);
 
   useEffect(() => {
@@ -31,6 +33,7 @@ export const DoorModal: React.FC<DoorModalProps> = ({ open, door, room, onClose,
     onChange(next);
   };
 
+  const fitted = fitDoorToRoom(draft, room, features);
   const wallLen = getWallLength(draft.wall, room);
   const maxOffset = getDoorMaxOffset(draft, room);
   const maxDoorW = Math.max(0.65, Math.min(1.8, roundTo(wallLen - 0.4, 2)));
@@ -261,6 +264,14 @@ export const DoorModal: React.FC<DoorModalProps> = ({ open, door, room, onClose,
             />
           </div>
         </div>
+
+        {(fitted.shortened || fitted.floorY > 0) && (
+          <p role="status" className="text-[11.5px] leading-snug text-slate-700 dark:text-slate-200">
+            {fitted.floorY > 0 && `Con el piso falso, la puerta parte a ${fmtNum(fitted.floorY)} m sobre la losa. `}
+            {fitted.shortened &&
+              `Entre piso y cielo caben ${fmtNum(fitted.door.height)} m de alto, así que se muestra con esa medida. Si quitas el piso o el cielo falso, vuelve a ${fmtNum(draft.height)} m.`}
+          </p>
+        )}
 
         {/* Giro del ventilador */}
         <label className="flex items-center justify-between gap-3 p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/35 border border-amber-200/90 dark:border-amber-800/80 cursor-pointer">

@@ -28,6 +28,8 @@ import { computeAirProperties, computeFanTestResults } from '../../utils/physics
 import { LabDirection, PressureLabState } from '../../utils/pressureLab';
 import { Modal } from '../Modal';
 import { AgentsTab } from '../simulator/AgentsTab';
+import { GuidedSession } from '../../utils/guidedTest';
+import { computeHoldTimeEstimate } from '../../utils/holdTimeModel';
 import { DischargeTab } from '../simulator/DischargeTab';
 import { FlowAndHoldTab } from '../simulator/FlowAndHoldTab';
 import { LearnTab } from '../simulator/LearnTab';
@@ -97,6 +99,8 @@ export const SimulatorModal: React.FC<SimulatorModalProps> = ({
   onCopied,
 }) => {
   const [tab, setTab] = useState<SimulatorTab>(initialTab);
+  // Vive aquí para no perder el ensayo al cambiar de pestaña o cerrar la ventana
+  const [guidedSession, setGuidedSession] = useState<GuidedSession | null>(null);
   const [prevOpen, setPrevOpen] = useState(open);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
@@ -325,7 +329,21 @@ export const SimulatorModal: React.FC<SimulatorModalProps> = ({
           />
         )}
 
-        {tab === 'learn' && <LearnTab onLoadScenario={handleLoadScenario} />}
+        {tab === 'learn' && (
+          <LearnTab
+            onLoadScenario={handleLoadScenario}
+            guided={{
+              roomName: room.name,
+              fanTest,
+              ftRes,
+              session: guidedSession,
+              onChangeSession: setGuidedSession,
+              estimateHold: (k, n) =>
+                computeHoldTimeEstimate(metrics, environment, fanTest, gasAgent, k, n, 'simulated-curve')
+                  .minutes,
+            }}
+          />
+        )}
         </div>
       </div>
     </Modal>

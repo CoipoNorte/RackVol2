@@ -59,6 +59,17 @@ import {
 } from '../src/utils/fantestic';
 import { computeHoldTimeEstimate, getGasColumn } from '../src/utils/holdTimeModel';
 import { computeAirProperties, computeFanTestResults } from '../src/utils/physics';
+import {
+  analyzeGuided,
+  baselineStats,
+  checkFinding,
+  createGuidedSession,
+  GUIDED_CHECKS,
+  GUIDED_FAULTS,
+  guidedBaseline,
+  guidedPlan,
+  parseGuidedProgress,
+} from '../src/utils/guidedTest';
 import { computeNeutralPlane } from '../src/utils/ventingModel';
 import {
   buildDischargeInput,
@@ -79,6 +90,7 @@ import {
   adjustOpeningsToDoor,
   computeRoomFeatureSummary,
   getLeakAnchor,
+  fitDoorToRoom,
   windowOverlapsDoor,
 } from '../src/utils/roomFeatures';
 import {
@@ -2089,6 +2101,116 @@ test('retención: interfase, mezcla y plano neutro coinciden con el balance num�
       near(plane.upperDeltaPPa, Math.abs(start.ceilingPa), 0.02);
       assert.ok(hold(F, 0, 'wide') <= hold(F) + 1e-9);
       assert.ok(hold(F, 2) < hold(F), 'el bias acorta la retención');
+    }
+  }
+});
+
+test('ensayo guiado: cada falla deja su huella y corregirla recupera la curva real', () => {
+  const ids = GUIDED_FAULTS.map((f) => f.id);
+  for (const standard of ['nfpa2001', 'iso14520'] as const) {
+    const fanTest = { ...createDefaultWorkspace().fanTest, standard };
+    for (const exponent of [0.55, 0.65, 0.75]) {
+      for (let i = 0; i < 60; i++) {
+        const session = createGuidedSession({
+          seed: i * 7919 + 13,
+          roomName: 'Sala',
+          standard,
+          coefficientM3hPerPaN: 80,
+          exponent,
+          elaCm2: (80 * Math.pow(10, exponent)) / 3600 / (0.61 * Math.sqrt(20 / 1.2)) * 10000,
+          solved: [],
+        });
+        const count = guidedPlan(standard).length;
+        for (const id of ids) {
+          const { analysis: a, readings } = analyzeGuided(session, fanTest, id, count);
+          const base = baselineStats(guidedBaseline(session, id));
+          const at = `${standard} n=${exponent} ${id} semilla ${session.seed}`;
+          const area = a.averageEla10Cm2! / session.expectedElaCm2;
+          const r2 = Math.min(a.pressurize!.rSquared, a.depressurize!.rSquared);
+          const calm = base.max - base.min < 1 && Math.abs(base.mean) < 1;
+          const agree = a.directionalDifferencePct!;
+          assert.ok(readings.every((r) => r.source === 'simulated' && r.flowM3h > 0), at);
+          if (id === 'wind') {
+            assert.ok(base.max - base.min > 4 && r2 < 0.98, `${at}: ${r2}`);
+          } else {
+            assert.ok(r2 > 0.98, `${at}: R² ${r2}`);
+          }
+          if (id === 'hvac') {
+            assert.ok(!a.baselinePass && base.max - base.min < 1 && agree > 20, `${at}: ${agree}`);
+          } else if (id !== 'wind') {
+            assert.ok(calm, at);
+          }
+          if (id === 'door') assert.ok(agree > 20, `${at}: ${agree}`);
+          if (['none', 'damper', 'hose', 'ring'].includes(id)) assert.ok(agree < 10, `${at}: ${agree}`);
+          if (id === 'damper') assert.ok(area > 1.5 && a.averageExponent! < exponent, `${at}: ${area}`);
+          if (id === 'hose') {
+            assert.ok(area > 1.3, `${at}: ${area}`);
+            near(a.averageExponent!, exponent, 0.03);
+          }
+          if (id === 'ring') assert.ok(area < 0.65, `${at}: ${area}`);
+          if (id === 'none') {
+            assert.ok(a.usableCurve && Math.abs(area - 1) < 0.12, `${at}: ${area}`);
+            near(a.averageExponent!, exponent, 0.03);
+          }
+        }
+      }
+    }
+  }
+
+  // Cada falla tiene una única revisión que la delata; sin falla, todas salen normales.
+  for (const id of ids) {
+    const found = GUIDED_CHECKS.filter((c) => checkFinding(c, id) === c.found).length;
+    assert.equal(found, id === 'none' ? 0 : 1, id);
+  }
+
+  // Prefiere lo pendiente, no repite enseguida y con todo resuelto sigue entregando ensayos.
+  const make = (seed: number, solved: typeof ids, previous?: (typeof ids)[number]) =>
+    createGuidedSession({
+      seed, solved, previous, roomName: 'Sala', standard: 'nfpa2001',
+      coefficientM3hPerPaN: 80, exponent: 0.65, elaCm2: 200,
+    }).faultId;
+  const seen = new Set<string>();
+  for (let seed = 0; seed < 200; seed++) {
+    seen.add(make(seed, []));
+    assert.equal(make(seed, ids.filter((id) => id !== 'door')), 'door');
+    assert.notEqual(make(seed, ids, 'wind'), 'wind');
+  }
+  assert.equal(seen.size, ids.length);
+
+  assert.deepEqual(parseGuidedProgress('["door","x",3]'), ['door']);
+  assert.deepEqual(parseGuidedProgress('{mal'), []);
+  assert.deepEqual(parseGuidedProgress(null), []);
+});
+
+test('puerta: se ajusta entre piso y cielo falso sin perder el alto configurado', () => {
+  const ws = createDefaultWorkspace();
+  const room = { ...ws.room, height: 3.2 };
+  const door = { ...ws.door, height: 2.1 };
+  const withLayers = (plenum: number | null, ceiling: number | null) => ({
+    ...ws.features,
+    raisedFloor: { enabled: plenum !== null, plenumHeight: plenum ?? 0.3, includePlenumVolume: false },
+    falseCeiling: { enabled: ceiling !== null, height: ceiling ?? 2.7, includePlenumVolume: false },
+  });
+
+  const plain = fitDoorToRoom(door, room, withLayers(null, null));
+  assert.deepEqual([plain.door, plain.floorY, plain.shortened], [door, 0, false]);
+
+  const raised = fitDoorToRoom(door, room, withLayers(0.45, null));
+  assert.deepEqual([raised.door.height, raised.floorY, raised.shortened], [2.1, 0.45, false]);
+
+  const low = fitDoorToRoom(door, room, withLayers(0.3, 1.9));
+  assert.deepEqual([low.door.height, low.floorY, low.shortened], [1.85, 0.3, true]);
+  assert.equal(door.height, 2.1, 'no modifica lo configurado');
+
+  for (const plenum of [null, 0.05, 0.6, 1.5]) {
+    for (const ceiling of [null, 1.0, 1.7, 2.4, 9]) {
+      for (const height of [2.2, 3.2, 5]) {
+        const features = withLayers(plenum, ceiling);
+        const fit = fitDoorToRoom(door, { ...room, height }, features);
+        const summary = computeRoomFeatureSummary({ ...room, height }, features);
+        assert.ok(fit.floorY + fit.door.height < summary.ceilingBottomY, `${plenum}/${ceiling}/${height}`);
+        assert.ok(fit.door.height > 0.3);
+      }
     }
   }
 });

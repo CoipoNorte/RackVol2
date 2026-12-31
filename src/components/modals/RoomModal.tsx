@@ -28,6 +28,7 @@ import {
 } from '../../types/rackvol';
 import { fmtNum, roundTo } from '../../utils/calculations';
 import { cn } from '../../utils/cn';
+import { fitDoorToRoom } from '../../utils/roomFeatures';
 import { CopyButton } from '../CopyButton';
 import { Modal } from '../Modal';
 import { RoomOpeningsPanel } from './RoomOpeningsPanel';
@@ -854,7 +855,13 @@ export const RoomModal: React.FC<RoomModalProps> = ({
         <div className={cn('space-y-2', mobileTab !== 'features' && 'hidden md:block')}>
           <RoomOpeningsPanel
             room={{ ...room, width: pW, length: pL, height: pH }}
-            door={door}
+            door={
+              fitDoorToRoom(
+                door,
+                { ...room, width: pW, length: pL, height: pH },
+                { ...features, raisedFloor, falseCeiling }
+              ).door
+            }
             windows={windows}
             leaks={leaks}
             onChangeWindows={setWindows}

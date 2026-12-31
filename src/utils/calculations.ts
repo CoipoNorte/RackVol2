@@ -16,7 +16,7 @@ import {
   objectVolumeWithinHeight,
 } from './objectGeometry';
 import { computeFanTestResults } from './physics';
-import { computeRoomFeatureSummary } from './roomFeatures';
+import { computeRoomFeatureSummary, fitDoorToRoom } from './roomFeatures';
 import { computeVentingEstimate, solveMaxAllowableEla10 } from './ventingModel';
 
 export function roundTo(value: number, decimals = 2): number {
@@ -154,7 +154,8 @@ export function computeRoomMetrics(
 }
 
 export function buildTextReport(state: WorkspaceState, metrics: RoomMetrics): string {
-  const { room, environment, door, racks, gasAgent } = state;
+  const { room, environment, racks, gasAgent } = state;
+  const { door } = fitDoorToRoom(state.door, room, state.features);
   const objects = state.objects ?? [];
   const ftRes = computeFanTestResults(metrics, environment, state.fanTest, gasAgent);
   const maxEla = solveMaxAllowableEla10(
@@ -301,7 +302,8 @@ export function buildTextReport(state: WorkspaceState, metrics: RoomMetrics): st
 }
 
 export function buildTsvReport(state: WorkspaceState, metrics: RoomMetrics): string {
-  const { room, environment, door, racks, gasAgent, features } = state;
+  const { room, environment, racks, gasAgent, features } = state;
+  const { door } = fitDoorToRoom(state.door, room, state.features);
   const objects = state.objects ?? [];
   const featureSummary = computeRoomFeatureSummary(room, features);
   const ftRes = computeFanTestResults(metrics, environment, state.fanTest, gasAgent);
