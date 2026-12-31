@@ -89,7 +89,7 @@ $$k_2 = k_1 \left(\frac{\rho_{\text{air}}}{2}\right)^n, \quad r = \left(\frac{F_
 - Acotado visualmente a `[0.25, 240]` min.
 
 ### Mezcla continua (`continuous`)
-Integración numérica en `600` pasos logarítmicos entre $c_i$ y $c_{\min}$ usando cabeza hidrostática media $\Delta P = |\rho_{\text{mix}}(c) - \rho_{\text{air}}| g (H_0/2) + |P_{bh}|$ y $Q_{\text{out}} = k_1 F_{\text{lado}} \Delta P^n$.
+Integración numérica en `600` pasos logarítmicos entre $c_i$ y $c_{\min}$ con $\Delta P = |\rho_{\text{mix}}(c) - \rho_{\text{air}}| g H_0 + |P_{bh}|$ y $Q_{\text{out}} = k_1 F_{\text{lado}} \left(\Delta P \cdot \frac{\rho_{\text{air}}}{\rho_{\text{mix}} + \rho_{\text{air}}\,r}\right)^n$, el mismo reparto de la interfase (`computeTwoZoneBalance`). Con $F$ bajo o gas denso difiere bastante de suponer media columna en cada lado.
 
 ---
 
@@ -97,9 +97,8 @@ Integración numérica en `600` pasos logarítmicos entre $c_i$ y $c_{\min}$ usa
 
 - **Plano neutro (`computeNeutralPlane`):**
   - $P_{\text{col}} = |\rho_{\text{mix}} - \rho_{\text{air}}| g H_0$
-  - Equilibrio de masa entre fuga inferior (`F`) y superior (`1-F`):
-    $$k_r = \left(\frac{\rho_{\text{mix}}}{\rho_{\text{air}}} \cdot \frac{F_{\text{num}}}{F_{\text{den}}}\right)^{1/n}$$
-    (Pesado: $H_{np}/H_0 = 1 / (1 + k_r)$; Liviano: $H_{np}/H_0 = k_r / (1 + k_r)$, desplazado didácticamente por `holdBiasPressurePa`.)
+  - Mismo equilibrio de caudales que la retención (`computeTwoZoneBalance`): la parte de la presión en el lado de salida es $s = \rho_{\text{mix}} / (\rho_{\text{mix}} + \rho_{\text{air}}\,r)$.
+    (Pesado: $H_{np}/H_0 = s$; Liviano: $H_{np}/H_0 = 1 - s$, desplazado didácticamente por `holdBiasPressurePa`.) Presión en el piso $P_{\text{col}} H_{np}/H_0$ y en el techo el resto.
 - **Bisección `EqLA₁₀` máxima (`solveMaxAllowableEla10`):** 24 iteraciones en `[5, 15000] cm²` hasta que `computeHoldTimeEstimate()` iguale `requiredHoldTimeMin`.
 - **Screening `PRV` (`computeVentingEstimate`):**
   - Flujo de pico: `peakFactor = 1.45` (inertes) o `1.35` (halocarbonos) sobre el volumen añadido dividido por `dischargeTimeSec`.

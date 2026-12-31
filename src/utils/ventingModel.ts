@@ -6,7 +6,7 @@ import {
   HoldModel,
   RoomMetrics,
 } from '../types/rackvol';
-import { computeHoldTimeEstimate, getGasColumn } from './holdTimeModel';
+import { computeHoldTimeEstimate, computeTwoZoneBalance, getGasColumn } from './holdTimeModel';
 import { computeAirProperties } from './physics';
 
 const CD = 0.61;
@@ -96,25 +96,17 @@ export function computeNeutralPlane(
   const rhoAir = Math.max(0.3, air.airDensityKgM3);
   const cInit = Math.max(0.01, Math.min(0.85, fanTest.initialConcPct / 100));
   const rhoMix = rhoAir * (1 + cInit * (spec.relativeDensity - 1));
-  const isHeavy = rhoMix >= rhoAir;
   const H0 = getGasColumn(metrics).heightM;
   const n = Math.max(0.45, Math.min(1.0, exponent));
   const F = Math.max(0.15, Math.min(0.5, fanTest.lowerLeakageFraction));
 
   const columnPressurePa = Math.abs(rhoMix - rhoAir) * G * H0;
-  // Equilibrio de masa en dos orificios (piso y techo):
-  // - Gas pesado (sale abajo, entra aire arriba):
-  //   rhoMix * F * dP_low^n = rhoAir * (1-F) * dP_high^n  => dP_high/dP_low = kRatio
-  //   Como dP_high/dP_low = (H0 - H_np)/H_np  =>  H_np/H0 = 1 / (1 + kRatio)
-  // - Gas liviano (sale arriba, entra aire abajo):
-  //   rhoMix * (1-F) * dP_high^n = rhoAir * F * dP_low^n  => dP_low/dP_high = kRatio
-  //   Como dP_low/dP_high = H_np/(H0 - H_np)  =>  H_np/H0 = kRatio / (1 + kRatio)
-  const densityRatio = rhoMix / rhoAir;
-  const leakRatio = isHeavy ? F / (1 - F) : (1 - F) / F;
-  const kRatio = Math.pow(densityRatio * leakRatio, 1 / n);
+  // La presión cambia linealmente con la altura: el lado de salida (piso si es pesado, techo si
+  // es liviano) queda a una distancia del plano neutro proporcional a su parte de la presión.
+  const { heavy: isHeavy, outflowPressureShare } = computeTwoZoneBalance(rhoMix, rhoAir, F, n);
 
   const biasMag = Math.abs(fanTest.holdBiasPressurePa);
-  let hNpRatio = isHeavy ? 1 / (1 + kRatio) : kRatio / (1 + kRatio);
+  let hNpRatio = isHeavy ? outflowPressureShare : 1 - outflowPressureShare;
 
   // El bias externo desplaza el plano neutro hacia una frontera (solo representación didáctica)
   if (columnPressurePa > 0.05 && biasMag > 0) {
@@ -123,8 +115,8 @@ export function computeNeutralPlane(
   }
 
   const heightM = Math.max(0.05, Math.min(H0 - 0.05, hNpRatio * H0));
-  const lowerDeltaPPa = columnPressurePa * (isHeavy ? hNpRatio : 1 - hNpRatio) + biasMag * 0.5;
-  const upperDeltaPPa = columnPressurePa * (isHeavy ? 1 - hNpRatio : hNpRatio) + biasMag * 0.5;
+  const lowerDeltaPPa = columnPressurePa * hNpRatio + biasMag * 0.5;
+  const upperDeltaPPa = columnPressurePa * (1 - hNpRatio) + biasMag * 0.5;
 
   return {
     heightM,

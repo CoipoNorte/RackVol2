@@ -59,6 +59,7 @@ import {
 } from '../src/utils/fantestic';
 import { computeHoldTimeEstimate, getGasColumn } from '../src/utils/holdTimeModel';
 import { computeAirProperties, computeFanTestResults } from '../src/utils/physics';
+import { computeNeutralPlane } from '../src/utils/ventingModel';
 import {
   buildDischargeInput,
   buildDischargePredictions,
@@ -2019,7 +2020,7 @@ test('retención: usa la altura útil y descarta plenums de la capa que desciend
   near(column.protectedHeightM, 2.5, 1e-9);
 });
 
-test('retención: la interfase coincide con el balance numérico para cualquier reparto de fuga', () => {
+test('retención: interfase, mezcla y plano neutro coinciden con el balance numérico para cualquier reparto de fuga', () => {
   const ws = createWorkspaceFromTemplate('empty');
   const [H, Hp, V, n] = [3, 2.4, 150, 0.65];
   const base = computeRoomMetrics(ws.room, [], ws.features, []);
@@ -2035,7 +2036,7 @@ test('retención: la interfase coincide con el balance numérico para cualquier 
   for (const [agent, k] of [['HFC-227ea', 80], ['IG-541', 80], ['IG-100', 2500]] as const) {
     const spec = getGasAgentSpec(agent);
     const ci = spec.typicalConcPct / 100;
-    const hold = (F: number, bias = 0, model: 'sharp' | 'wide' = 'sharp') =>
+    const hold = (F: number, bias = 0, model: 'sharp' | 'wide' | 'continuous' = 'sharp') =>
       computeHoldTimeEstimate(
         metrics,
         ws.environment,
@@ -2056,23 +2057,36 @@ test('retención: la interfase coincide con el balance numérico para cualquier 
       const opening = (id: string, z: number, f: number) => ({
         id, label: id, z, areaCm2: 1, k: (k * f) / 3600,
       });
-      const numeric = simulateDischarge(
-        {
-          heightM: H,
-          protectedHeightM: Hp,
-          volumeM3: V,
-          layerVolumeM3: V,
-          rhoAir,
-          relativeDensity: spec.relativeDensity,
-          initialConc: ci,
-          minimumConc: ci * 0.85,
-          exponent: n,
-          openings: [opening('piso', 0, F), opening('techo', H, 1 - F)],
-        },
-        'interface'
-      ).holdMin!;
+      const input: DischargeInput = {
+        heightM: H,
+        protectedHeightM: Hp,
+        volumeM3: V,
+        layerVolumeM3: V,
+        rhoAir,
+        relativeDensity: spec.relativeDensity,
+        initialConc: ci,
+        minimumConc: ci * 0.85,
+        exponent: n,
+        openings: [opening('piso', 0, F), opening('techo', H, 1 - F)],
+      };
+      const layered = simulateDischarge(input, 'interface');
+      const numeric = layered.holdMin!;
       assert.ok(numeric > 1 && numeric < 200, `${agent} F=${F}: ${numeric}`);
       near(hold(F) / numeric, 1, 0.05);
+      const mixed = simulateDischarge(input, 'mixed').holdMin!;
+      near(hold(F, 0, 'continuous') / mixed, 1, 0.05);
+      assert.ok(hold(F, 2, 'continuous') < hold(F, 0, 'continuous'));
+      const plane = computeNeutralPlane(
+        metrics,
+        ws.environment,
+        { ...ws.fanTest, initialConcPct: ci * 100, lowerLeakageFraction: F, holdBiasPressurePa: 0 },
+        agent,
+        n
+      );
+      const start = layered.frames[0];
+      near(plane.heightM, start.neutralM!, 0.02);
+      near(plane.lowerDeltaPPa, Math.abs(start.floorPa), 0.02);
+      near(plane.upperDeltaPPa, Math.abs(start.ceilingPa), 0.02);
       assert.ok(hold(F, 0, 'wide') <= hold(F) + 1e-9);
       assert.ok(hold(F, 2) < hold(F), 'el bias acorta la retención');
     }
