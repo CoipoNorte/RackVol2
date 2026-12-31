@@ -38,6 +38,9 @@
 | `src/data/miningTemplates.ts` | ~440 | Ocho salas ficticias de práctica de minería chilena: `environment`, `features` (fugas rotuladas «Supuesto de práctica:»), `leakProfile` y `practice` (reto, dificultad y tareas). |
 | `src/utils/pressureLab.ts` | ~310 | Laboratorio de presiones (puro): reparte `Q = k·ΔPⁿ` entre fugas inventariadas y difusa, sellado, retención, magnitudes cotidianas y predicciones. |
 | `src/components/simulator/PressureLabTab.tsx` | ~560 | Pestaña **Presiones**: control de ΔP, sellado por fuga, planta con flechas, curva Q–ΔP y preguntas de predicción. |
+| `src/utils/dischargeSim.ts` | ~390 | «Después de la descarga» (puro): equilibrio gas/aire fuga por fuga según altura, modos por capas y mezcla, línea de tiempo y predicciones. |
+| `src/components/simulator/DischargeTab.tsx` | ~560 | Pestaña **Descarga**: corte de la sala, perfil Δp(z), reproducción, altura/sellado de prueba y evolución. |
+| `src/components/simulator/PredictionCard.tsx` | ~80 | Tarjeta de predicción compartida por **Presiones** y **Descarga**. |
 | `src/components/TemplateGallery.tsx` | ~115 | Tarjetas de plantillas reutilizadas en **Proyectos** y en la bienvenida. |
 | `src/scene/builders/roomObjects.ts` | ~410 | Render procedural de `RoomObject` (caja, L, cilindro y detalles por preset), huella en piso, marco de selección/colisión (`setHighlight`), etiqueta CSS2D, firma visual y `dispose()`. |
 | `src/scene/builders/roomStructure.ts` | ~760 | Estructura del recinto: piso/cielo falso, ventanas, fugas, equipos HVAC, rejillas PRV, etiquetas CSS2D, marcadores de cota y `updateRoomStructureVisibility` (grupos `windowsGroup`, `leaksGroup`, `hvacGroup`, `prvGroup`). |
@@ -62,7 +65,7 @@
 | `src/components/modals/KeyboardHelpModal.tsx` | ~135 | Ayuda rápida de atajos con bindings efectivos y marca de grupos desactivados. |
 | `src/components/modals/WelcomeHelpModal.tsx` | ~115 | Tarjeta de bienvenida con atajos seleccionados; se descarta al pulsar "Empezar" (actualiza `help.showWelcomeHelp`). |
 | `src/components/Modal.tsx` | ~125 | Contenedor modal accesible: foco inicial en el diálogo, trampa de `Tab`, cierre con `Esc`/fondo y restauración del foco previo. |
-| `src/components/modals/SimulatorModal.tsx` | 230 | Contenedor modal con 6 pestañas (`Presiones`, `Aire y PRV`, `Ensayo Q-P`, `Pre-ensayo`, `Agentes`, `Aprender`). |
+| `src/components/modals/SimulatorModal.tsx` | 230 | Contenedor modal con 7 pestañas (`Presiones`, `Descarga`, `Aire y PRV`, `Ensayo Q-P`, `Pre-ensayo`, `Agentes`, `Aprender`). |
 | `src/components/simulator/PreTestTab.tsx` | ~410 | Pestaña **Pre-ensayo**: viabilidad base, tarjetas A/B/C, curva con banda, checklist, riesgos y plan de medición (copiar / `.txt`). |
 | `src/components/simulator/FlowAndHoldTab.tsx` | 534 | Controles `+Pa/-Pa/gas`, perfiles `EqLA₁₀`, sliders, comparativa de 3 modelos, gráficos y screening `PRV`. |
 | `src/components/simulator/ReadingsTab.tsx` | 652 | Protocolo `NFPA 2001`/`ISO 14520`, baseline, matriz QA, checklist, importador CSV/TSV, gráfico log-log, asistente `BCLA → F` y predictor `Q = k₁·ΔPⁿ`. |

@@ -5,6 +5,7 @@ import {
   FlaskConical,
   Gauge,
   Info,
+  Layers,
   SlidersHorizontal,
   Wind,
 } from 'lucide-react';
@@ -15,9 +16,11 @@ import {
   EnvironmentConfig,
   FanTestConfig,
   GasAgent,
+  RackItem,
   RoomConfig,
   RoomFeaturesConfig,
   RoomMetrics,
+  RoomObject,
 } from '../../types/rackvol';
 import { cn } from '../../utils/cn';
 import { analyzeFanTestReadings } from '../../utils/fanTestAnalysis';
@@ -25,21 +28,23 @@ import { computeAirProperties, computeFanTestResults } from '../../utils/physics
 import { LabDirection, PressureLabState } from '../../utils/pressureLab';
 import { Modal } from '../Modal';
 import { AgentsTab } from '../simulator/AgentsTab';
+import { DischargeTab } from '../simulator/DischargeTab';
 import { FlowAndHoldTab } from '../simulator/FlowAndHoldTab';
 import { LearnTab } from '../simulator/LearnTab';
 import { PreTestTab } from '../simulator/PreTestTab';
 import { PressureLabTab } from '../simulator/PressureLabTab';
 import { ReadingsTab } from '../simulator/ReadingsTab';
 
-export type SimulatorTab = 'pressure' | 'fantest' | 'readings' | 'pretest' | 'agents' | 'learn';
+export type SimulatorTab = 'pressure' | 'discharge' | 'fantest' | 'readings' | 'pretest' | 'agents' | 'learn';
 
 const SIMULATOR_TABS = [
   { id: 'pressure' as const, label: 'Presiones', mobileLabel: 'Presión', icon: Wind },
+  { id: 'discharge' as const, label: 'Descarga', mobileLabel: 'Gas', icon: Layers },
   { id: 'fantest' as const, label: 'Aire y PRV', mobileLabel: 'Aire', icon: Gauge },
   { id: 'readings' as const, label: 'Ensayo Q-P', mobileLabel: 'Ensayo', icon: SlidersHorizontal },
   { id: 'pretest' as const, label: 'Pre-ensayo', mobileLabel: 'Pre', icon: ClipboardList },
   { id: 'agents' as const, label: 'Agentes', mobileLabel: 'Agentes', icon: FlaskConical },
-  { id: 'learn' as const, label: 'Aprender', mobileLabel: 'Aprender', icon: BookOpen },
+  { id: 'learn' as const, label: 'Aprender', mobileLabel: 'Casos', icon: BookOpen },
 ];
 
 interface SimulatorModalProps {
@@ -53,6 +58,8 @@ interface SimulatorModalProps {
   fanTest: FanTestConfig;
   airflowMode: AirflowMode;
   door: DoorConfig;
+  racks: RackItem[];
+  objects: RoomObject[];
   lab: PressureLabState;
   onChangeLab: (patch: Partial<PressureLabState>) => void;
   onShowLab3D: (direction: LabDirection) => void;
@@ -76,6 +83,8 @@ export const SimulatorModal: React.FC<SimulatorModalProps> = ({
   fanTest,
   airflowMode,
   door,
+  racks,
+  objects,
   lab,
   onChangeLab,
   onShowLab3D,
@@ -134,6 +143,8 @@ export const SimulatorModal: React.FC<SimulatorModalProps> = ({
       title={
         tab === 'pressure'
           ? 'Laboratorio de Presiones'
+          : tab === 'discharge'
+          ? 'Después de la Descarga'
           : tab === 'fantest'
           ? 'Laboratorio de Flujo, Retención y PRV'
           : tab === 'readings'
@@ -148,6 +159,8 @@ export const SimulatorModal: React.FC<SimulatorModalProps> = ({
       icon={
         tab === 'pressure' ? (
           <Wind className="w-4.5 h-4.5 text-sky-600 dark:text-sky-400" />
+        ) : tab === 'discharge' ? (
+          <Layers className="w-4.5 h-4.5 text-amber-600 dark:text-amber-400" />
         ) : tab === 'fantest' ? (
           <Gauge className="w-4.5 h-4.5 text-teal-600 dark:text-teal-400" />
         ) : tab === 'readings' ? (
@@ -183,7 +196,7 @@ export const SimulatorModal: React.FC<SimulatorModalProps> = ({
         <div
           role="tablist"
           aria-label="Secciones del simulador"
-          className="grid grid-cols-6 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80"
+          className="grid grid-cols-7 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80"
         >
           {SIMULATOR_TABS.map((t, index) => {
             const Icon = t.icon;
@@ -240,6 +253,22 @@ export const SimulatorModal: React.FC<SimulatorModalProps> = ({
             lab={lab}
             onChangeLab={onChangeLab}
             onShow3D={onShowLab3D}
+          />
+        )}
+
+        {tab === 'discharge' && (
+          <DischargeTab
+            room={room}
+            environment={environment}
+            metrics={metrics}
+            features={features}
+            racks={racks}
+            objects={objects}
+            gasAgent={gasAgent}
+            fanTest={fanTest}
+            ftRes={ftRes}
+            lab={lab}
+            onChangeLab={onChangeLab}
           />
         )}
 

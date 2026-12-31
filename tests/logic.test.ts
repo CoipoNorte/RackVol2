@@ -59,6 +59,14 @@ import {
 } from '../src/utils/fantestic';
 import { computeFanTestResults } from '../src/utils/physics';
 import {
+  buildDischargeInput,
+  buildDischargePredictions,
+  explainDischarge,
+  frameAt,
+  simulateDischarge,
+  type DischargeInput,
+} from '../src/utils/dischargeSim';
+import {
   buildLabExperiments,
   computeLabHoldMinutes,
   computePressureFeel,
@@ -1888,6 +1896,91 @@ test('laboratorio de presiones: reparto por fuga, sellado, mediciones y predicci
         return x >= 0 && x <= w.room.width && z >= 0 && z <= w.room.length && y >= summary.finishedFloorY && y <= summary.ceilingBottomY;
       };
       assert.ok(inside(0) && inside(0.3) && !inside(-0.3), `${template.id}: ${l.label}`);
+    }
+  }
+});
+
+test('después de la descarga: equilibrio de flujos, altura de fugas, modos y predicciones', () => {
+  const opening = (id: string, z: number, k = 0.02) => ({ id, label: id, z, areaCm2: 100, k });
+  const base: DischargeInput = {
+    heightM: 3,
+    protectedHeightM: 2,
+    volumeM3: 150,
+    rhoAir: 1.2,
+    relativeDensity: 6,
+    initialConc: 0.07,
+    minimumConc: 0.0595,
+    exponent: 0.5,
+    openings: [opening('baja', 0.05), opening('alta', 2.95)],
+  };
+  const run = (patch: Partial<DischargeInput>, mode: 'interface' | 'mixed' = 'interface') =>
+    simulateDischarge({ ...base, ...patch }, mode);
+
+  for (const mode of ['interface', 'mixed'] as const) {
+    const sim = run({}, mode);
+    assert.ok(sim.holdMin !== null && sim.holdMin > 0);
+    for (const [i, f] of sim.frames.entries()) {
+      const net = f.flows.reduce((s, x) => s + x.flowM3h, 0);
+      assert.ok(Math.abs(net) < Math.max(1e-3, f.exchangeM3h * 1e-3), `${mode}: entra lo mismo que sale`);
+      if (i > 0) {
+        assert.ok(f.tMin > sim.frames[i - 1].tMin);
+        assert.ok(f.conc <= sim.frames[i - 1].conc + 1e-12 && f.interfaceM <= sim.frames[i - 1].interfaceM + 1e-12);
+      }
+      assert.ok(Number.isFinite(f.floorPa) && Number.isFinite(f.exchangeM3h));
+    }
+    // Gas pesado: sale abajo, entra arriba y el salto de presión es el peso de la columna.
+    const f0 = sim.frames[0];
+    assert.ok(f0.flows[0].flowM3h > 0 && f0.flows[1].flowM3h < 0);
+    near(f0.floorPa - f0.ceilingPa, 1.2 * 0.07 * 5 * 9.80665 * 3, 1e-6);
+    assert.ok(f0.neutralM! > 0 && f0.neutralM! < 3);
+    assert.equal(frameAt(sim, 0), f0);
+    assert.equal(frameAt(sim, 1e9), sim.frames[sim.frames.length - 1]);
+  }
+
+  // Mezcla: coincide con la solución de masa dc/dt = -c·Q/V integrada en los cuadros.
+  const mixed = run({}, 'mixed');
+  let conc = base.initialConc;
+  for (let i = 1; i < mixed.frames.length; i++) {
+    const [a, b] = [mixed.frames[i - 1], mixed.frames[i]];
+    conc *= Math.exp((-a.exchangeM3h * (b.tMin - a.tMin)) / 60 / base.volumeM3);
+  }
+  near(mixed.frames[mixed.frames.length - 1].conc, conc, 1e-9);
+
+  // La altura importa: a igual área, juntar las fugas alarga la retención y a la misma cota la detiene.
+  const near1m = run({ openings: [opening('a', 1), opening('b', 1.6)] });
+  assert.ok((near1m.holdMin ?? 999) > run({}).holdMin!);
+  const same = run({ openings: [opening('a', 1), opening('b', 1)] });
+  assert.equal(same.holdMin, null);
+  assert.match(explainDischarge(same, same.frames[0], base), /Casi no hay intercambio/);
+  assert.equal(run({ openings: [] }).holdMin, null);
+
+  // Más área, menos tiempo. Gas liviano: se invierten los sentidos y la frontera sube.
+  assert.ok(run({ openings: [opening('baja', 0.05, 0.04), opening('alta', 2.95, 0.04)] }).holdMin! < run({}).holdMin!);
+  const light = run({ relativeDensity: 0.5, initialConc: 0.4, minimumConc: 0.34 });
+  assert.equal(light.heavy, false);
+  assert.ok(light.frames[0].flows[0].flowM3h < 0 && light.frames[0].flows[1].flowM3h > 0);
+  assert.ok(light.frames[light.frames.length - 1].interfaceM > 0);
+
+  // Salas reales: todas simulan, y sellar nunca acorta la retención.
+  for (const template of ROOM_TEMPLATES) {
+    const ws = createWorkspaceFromTemplate(template.id);
+    const metrics = computeRoomMetrics(ws.room, ws.racks, ws.features, ws.objects);
+    const ftRes = computeFanTestResults(ws.room, metrics, ws.environment, ws.fanTest, ws.gasAgent);
+    const inputWith = (sealedIds: string[]) =>
+      buildDischargeInput({ ...ws, metrics, ftRes, sealedIds });
+    for (const mode of ['interface', 'mixed'] as const) {
+      const sim = simulateDischarge(inputWith([]), mode);
+      const open = sim.holdMin ?? Infinity;
+      assert.ok(open > 0.5, `${template.id} ${mode}: ${open}`);
+      for (const leak of ws.features.leaks) {
+        const sealed = simulateDischarge(inputWith([leak.id]), mode).holdMin ?? Infinity;
+        assert.ok(sealed >= open * 0.999, `${template.id} ${mode}: sellar ${leak.label}`);
+      }
+      assert.doesNotMatch(explainDischarge(sim, sim.frames[1], inputWith([])), /NaN|undefined/);
+      for (const p of buildDischargePredictions(ws.features.leaks, inputWith, mode)) {
+        assert.ok(p.options[p.correctIndex] && new Set(p.options).size === p.options.length);
+        assert.doesNotMatch(p.question + p.explanation, /NaN|undefined|Infinity/);
+      }
     }
   }
 });

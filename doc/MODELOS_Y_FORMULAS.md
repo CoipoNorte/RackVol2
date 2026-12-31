@@ -178,3 +178,15 @@ Modelo educativo que conecta el inventario de fugas con el caudal:
 - Magnitudes: `v = √(2ΔP/ρ)` (velocidad ideal), `F_puerta = ΔP · A`, columna de agua `ΔP / g` en mm.
 
 El estado (`PressureLabState`) es efímero: sellar no modifica el inventario, las lecturas ni la persistencia. En 3D, `RackVolScene.setAirflowLeaks()` reparte partículas, flechas y anillos según el caudal; sin inventario usa puntos representativos.
+
+## Después de la descarga (`src/utils/dischargeSim.ts`)
+
+Modelo educativo cuasi-estático de flotabilidad, independiente de `computeHoldTimeEstimate()`:
+
+- `ρ_mix = ρ_aire · (1 + c · (ρ_rel − 1))` y `Δp(z) = p_piso − g · (ρ_mix − ρ_aire) · (altura de gas bajo z)`.
+- En cada paso se resuelve `p_piso` por bisección para que `Σ Q_i = 0`, con `Q_i = signo(Δp) · k_i · (|Δp| · ρ_aire / ρ_flujo)ⁿ`. El **plano neutro** es la cota donde `Δp = 0`.
+- **Por capas** (`interface`): lo que sale reduce la zona con gas y mueve la frontera. **Mezcla** (`mixed`): `dc/dt = −c · Q_sale / V`.
+- Retención: minutos hasta que la concentración a la altura protegida baja del mínimo; `null` si no ocurre en 240 min. Fugas a una sola altura no intercambian.
+- `V` es el volumen neto, `H` la altura útil. Las áreas vienen de `computePressureLab()` y la fuga difusa se reparte en 8 puntos parejos en altura.
+- **Diferencia con el modelo general:** este ubica toda la fuga en piso y techo (peor caso) y usa `room.height`; por eso suele dar menos tiempo. La interfaz muestra ambos y recomienda decidir con el menor.
+- No incluye viento, enfriamiento, difusión ni CFD. Alturas y sellos de prueba son efímeros.

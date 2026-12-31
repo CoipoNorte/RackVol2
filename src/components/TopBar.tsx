@@ -42,6 +42,7 @@ export type ActiveToolId =
   | 'readings'
   | 'agents'
   | 'pressure'
+  | 'discharge'
   | 'learn'
   | 'summary'
   | 'settings'

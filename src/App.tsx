@@ -1493,6 +1493,8 @@ export function App() {
         fanTest={workspace.fanTest}
         airflowMode={airflowMode}
         door={workspace.door}
+        racks={workspace.racks}
+        objects={workspace.objects}
         lab={pressureLab}
         onChangeLab={(patch) => setPressureLab((cur) => ({ ...cur, ...patch }))}
         onShowLab3D={(direction) => {

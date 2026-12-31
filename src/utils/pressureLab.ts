@@ -6,6 +6,7 @@ import {
   RoomConfig,
   RoomMetrics,
 } from '../types/rackvol';
+import { fmtNum } from './calculations';
 import { computeAirProperties, computeFanTestResults, FanTestResults } from './physics';
 
 /**
@@ -202,7 +203,7 @@ export function buildLabExperiments(
 ): LabExperiment[] {
   const at = (dp: number, sealed: string[] = []) => computePressureLab(leaks, base, dp, sealed);
   const ratio = at(50).totalFlowM3h / Math.max(1e-6, at(25).totalFlowM3h);
-  const num = (v: number, d = 0) => v.toFixed(d).replace('.', ',');
+  const num = (v: number, d = 0) => fmtNum(v, d);
   const experiments: LabExperiment[] = [
     {
       id: 'double',

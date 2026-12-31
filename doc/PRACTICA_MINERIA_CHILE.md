@@ -22,7 +22,7 @@ Ocho recintos **ficticios** para entrenar la preparación de un ensayo de integr
 1. **Delimita:** define qué paredes, plenums y puertas forman la envolvente.
 2. **Calcula:** compara volumen bruto, neto y protegido.
 3. **Inspecciona:** revisa cada fuga y decide sellar, cerrar o dejar en su estado normal.
-4. **Experimenta:** en **Presiones**, sella las fugas una a una y anota cuáles bajan más el caudal y alargan la retención.
+4. **Experimenta:** en **Presiones**, sella las fugas una a una y anota cuáles bajan más el caudal. En **Descarga**, reproduce la línea de tiempo y prueba qué fuga conviene cerrar según su altura.
 5. **Prepara:** completa el checklist de **Pre-ensayo** y revisa los escenarios A/B/C.
 6. **Simula:** genera lecturas DEMO y observa la curva Q–ΔP. Bórralas antes de ingresar datos reales.
 7. **Concluye:** anota qué falta confirmar en terreno y qué recomendarías corregir.
