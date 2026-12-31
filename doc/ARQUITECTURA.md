@@ -5,6 +5,7 @@
 | Ruta | Líneas aprox. | Responsabilidad |
 | --- | ---: | --- |
 | `src/main.tsx` | 10 | Punto de entrada React (`StrictMode`, monta `App`). |
+| `src/utils/bootSplash.ts` | ~35 | Retira con fundido la pantalla de carga de `index.html` cuando el proyecto guardado ya está aplicado (`hydrated`). `vite.config.ts` mueve JS/CSS al final de `<body>` para que se pinte primero. |
 | `src/index.css` | 372 | Tailwind v4, `@custom-variant dark`, fuentes (`Inter`, `Space Grotesk`, `JetBrains Mono`), sliders `.rv-range`, scrollbars `.rv-scroll`, utilidades `.rv-no-scrollbar`, estilos CSS2D (`.rv-dim-*`, `.rv-axis-*`, `.rv-door-tag`) y animaciones de modales/toasts. |
 | `src/App.tsx` | ~1150 | Orquestador central de estado (`useWorkspaceHistory` con deshacer/rehacer global), multi-proyecto (`projects`, `currentProjectId`), carga/guardado debounced en `IndexedDB`, coordinación de modales (`ActiveModal`), simulación activa (`airflowMode`, `gasStatus`), `toasts` y manejo de escenarios/JSON. |
 | `src/types/rackvol.ts` | ~780 | Todos los tipos del dominio (`RoomObject`, `WorkspaceState` v4), límites (`ROOM_LIMITS`, `RACK_LIMITS`, `ROOM_OBJECT_LIMITS`), presets de racks, catálogo `GAS_AGENTS` (10 agentes), `LEAK_PROFILES`, `CYLINDER_SPECS`, `INTEGRITY_STANDARD_META`, `createDefault*()`. |

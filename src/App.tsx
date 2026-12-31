@@ -56,6 +56,7 @@ import { TrainingScenario } from './data/trainingData';
 import { useGlobalShortcuts } from './hooks/useGlobalShortcuts';
 import { useWorkspaceHistory } from './hooks/useWorkspaceHistory';
 import { computeRoomMetrics, fmtNum, roundTo } from './utils/calculations';
+import { finishBootSplash, rememberThemeHint } from './utils/bootSplash';
 import { cn } from './utils/cn';
 import { simulateFanTestReadings } from './utils/fanTestAnalysis';
 import { computeVentingEstimate } from './utils/ventingModel';
@@ -162,11 +163,19 @@ export function App() {
 
   // Sincronizar clase .dark en <html> para Tailwind v4, CSS2D y meta theme-color
   useEffect(() => {
+    // Antes de leer lo guardado el tema es el de fábrica: aplicarlo provocaría un destello.
+    if (!hydrated) return;
     const isDark = workspace.preferences.theme === 'dark';
+    rememberThemeHint(workspace.preferences.theme);
     document.documentElement.classList.toggle('dark', isDark);
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', isDark ? '#0f172a' : '#f1f5f9');
-  }, [workspace.preferences.theme]);
+  }, [workspace.preferences.theme, hydrated]);
+
+  // Mostrar la app recién cuando lo guardado ya está aplicado
+  useEffect(() => {
+    if (hydrated) finishBootSplash();
+  }, [hydrated]);
 
   // Cargar datos persistentes desde IndexedDB al iniciar
   useEffect(() => {
@@ -1258,7 +1267,10 @@ export function App() {
         : activeModal.type;
 
   return (
-    <div className="flex flex-col w-full h-dvh overflow-hidden bg-[#e4ebf2] dark:bg-[#0b1220] text-slate-900 dark:text-slate-100 transition-colors duration-200">
+    <div
+      inert={!hydrated}
+      className="flex flex-col w-full h-dvh overflow-hidden bg-[#e4ebf2] dark:bg-[#0b1220] text-slate-900 dark:text-slate-100 transition-colors duration-200"
+    >
       {/* Barra superior en carrusel: solo funcionalidades (sin nombre del proyecto) */}
       <TopBar
         rackCount={workspace.racks.length}
